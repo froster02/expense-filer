@@ -5,7 +5,8 @@ Personal expense tracker built from bank and card alert emails (INR). Each perso
 ## How it works
 
 - **Frontend**: static Vite app (`index.html`, `src/`), deployed on Vercel.
-- **Auth**: Supabase Auth with the GitHub provider.
+- **Auth**: Supabase Auth with the GitHub provider, and optionally Google (`VITE_AUTH_GOOGLE=1`). The avatar in the header opens the account menu: appearance and sign out.
+- **Appearance**: Auto (follows the device), Light, Dark and Eye comfort (warm, low glare). Saved per device.
 - **Data**: Supabase Postgres (`supabase/migrations`). Row level security limits every row to its owner.
   - `docs`: one row per document (`months/YYYY-MM`, `marks/<msgId>`, `budgets/default`, `rules/<KEY>`, `settings/prefs`, `meta/*`).
   - `docs_history`: every overwrite or delete keeps the previous version (trigger), so nothing is lost by a bad write.
