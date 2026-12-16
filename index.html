@@ -472,6 +472,28 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
 .empty{display:grid;gap:10px;justify-items:start;padding:8px 0}
 .chips{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:28px}
 #lsum{font-size:13px}
+
+/* ---------- simpler still ---------- */
+.mpick{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font:inherit;border-radius:8px}
+.mpick:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.mpick .chev{font-size:14px;color:var(--mute);transition:transform .2s}
+.mpick[aria-expanded=true] .chev{transform:rotate(180deg)}
+#mpanel[hidden]{display:none}
+.bbig{font-size:20px;margin:0 0 2px}.bbig b{font-size:26px}
+#bsum{display:block;margin-bottom:8px}#bsum[hidden]{display:none}
+.blist2{display:grid;margin:14px 0 4px}
+.br2{display:grid;gap:6px;padding:12px 0;border-bottom:1px solid var(--line)}
+.br2:last-child{border-bottom:0}
+.b2h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.b2h .nm{display:flex;align-items:center;font-weight:600}
+.b2v{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.br2 .t{display:block;height:8px}
+.br2 .f{background:var(--good)}
+.br2.warn .f{background:var(--warn)}.br2.warn .b2n{color:var(--warn);font-weight:600}
+.br2.over .f{background:var(--pink)}.br2.over .b2v{color:var(--pink)}
+.br2.paid .b2v{color:var(--good)}
+#bhome .big{margin-top:2px}
+#bhome .go{margin-top:2px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -539,14 +561,16 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
 </div>
 <header class="bar">
   <div class="w top">
-    <div class="ttl"><h1>Expense filer</h1><span id="status">Loading saved data…</span></div>
+    <div class="ttl"><h1><button class="mpick" id="mpick" aria-expanded="false" aria-controls="mpanel" aria-label="Change month">This month <span class="chev" aria-hidden="true">▾</span></button></h1><span id="status">Loading saved data…</span></div>
     <div class="hact"><button class="p icon" id="sync" aria-label="Sync inbox"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Sync</span></button>
     <button class="avatar" id="acctb" aria-haspopup="dialog" aria-expanded="false" aria-controls="acctm" aria-label="Account and appearance" hidden></button>
     </div>
   </div>
   <div class="prog" id="prog"><i></i></div>
+  <div id="mpanel" hidden>
   <nav class="w months" id="months" aria-label="Month"></nav>
   <div class="w yrrow" id="yrrow" hidden><select id="yr" aria-label="Year"></select></div>
+  </div>
 </header>
 
 <main class="w">
@@ -554,22 +578,15 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <div class="view" data-view="home">
     <div class="rollnote" id="rollnote" role="status" hidden></div>
     <section class="card bw" id="bhome"></section>
-    <section class="card hero">
-      <p class="finding" id="finding">Reading your bank and card alerts…</p>
-      <div class="kpis" id="kpis"></div>
-      <details class="more-d" id="f-facts"><summary>More numbers</summary><div class="facts" id="facts"></div></details>
-    </section>
-    <div class="g g-2">
-      <section class="card"><div class="ch"><h2 id="chgh">Change vs last month</h2></div><div id="chg"></div></section>
-      <section class="card"><h2>Card dues</h2><p id="dueh" style="margin:0 0 6px"></p><div id="dues"></div></section>
-    </div>
+    <section class="card hero"><p class="finding" id="finding">Reading your bank and card alerts…</p></section>
+    <section class="card"><h2>Card dues</h2><p id="dueh" style="margin:0 0 6px"></p><div id="dues"></div></section>
   </div>
 
   <!-- BUDGET -->
   <div class="view" data-view="budget">
     <section class="card" id="budget">
       <div class="ch"><h2 id="bh">Budget</h2><span class="hbtns"><button class="info" id="binfo" aria-expanded="false" aria-controls="bhelp" aria-label="How budgets work">i</button><button id="bedit">Edit limits</button></span></div>
-      <p class="s mute bhelp" id="bhelp" hidden>The tick on each bar is where your spending should be by today. With carry over on, whatever you don't spend in a category moves into next month, up to one extra month's limit (Travel and Shopping have no cap). Overspending isn't taken off next month, and carry over starts again each January.</p>
+      <p class="s mute bhelp" id="bhelp" hidden>Each bar shows how much of a category's monthly limit you have used. With carry over on, whatever you don't spend in a category moves into next month, up to one extra month's limit (Travel and Shopping have no cap). Overspending isn't taken off next month, and carry over starts again each January.</p>
       <div class="kpis bsum3" id="bsum"></div>
       <div class="btools" id="btools" hidden><span class="seg" id="bscope" hidden></span><button id="bfill">Fill blanks from my averages</button><label class="tog"><input type="checkbox" id="broll"><span>↻ Carry over unused</span></label><span class="s mute" id="bsaved" aria-live="polite"></span></div>
       <div class="blist" id="brows"></div>
@@ -591,6 +608,8 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
         <div class="donutwrap"><div id="donut"></div><div class="clist" id="clist"></div></div>
       </section>
     </div>
+    <section class="card"><div class="ch"><h2 id="chgh">Change vs last month</h2></div><div id="chg"></div></section>
+    <details class="card fold" id="f-nums"><summary><h2>Income and savings</h2></summary><div class="fb"><div class="kpis" id="kpis"></div><div class="facts" id="facts"></div></div></details>
     <section class="card">
       <div class="ch"><h2 id="calh">Daily spend</h2></div>
       <div id="cal"></div>

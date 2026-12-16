@@ -157,20 +157,15 @@ function budget(st,mc){
     else{k='ok';t='✓ On track'}
     if(k==='over')over++;
     if(B){tb+=B;ts+=s}
-    return {c,b,B,ci,s,k,t,ov,p:B?s/B:0}});
+    return {c,b,B,ci,s,k,t,ov,p:B?s/B:0,proj:fm?fm.proj:0,cross:fm?fm.cross:null}});
   const rank={over:0,risk:1,warn:2,ok:3,paid:3,none:4,idle:5};
   rowsB.sort((a,b)=>rank[a.k]-rank[b.k]||b.p-a.p||b.s-a.s);
   const left=tb-ts, daysLeft=sel&&pace<1?dim-now.getDate()+1:0, nb=rowsB.filter(r=>r.B).length;
-  const sum=!tb?[]:[
-    [left>=0?'Left':'Over budget',inr(Math.abs(left)),`of ${inr(tb)}`,left>=0?'gain':'loss'],
-    ['Used',inr(ts),`${Math.round(ts/tb*100)}% of budget`,''],
-    daysLeft?['Safe per day',left>0?inr(left/daysLeft):'₹0',`for ${daysLeft} day${daysLeft>1?'s':''}`,left>0?'':'loss']:['Over budget',`${over} of ${nb}`,'categories',over?'loss':''],
-  ];
   $('bsum').hidden=!tb;
-  $('bsum').innerHTML=sum.map(([l,v,s,c])=>`<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}">${esc(v)}</div><span class="delta mute">${esc(s)}</span></div>`).join('');
+  $('bsum').innerHTML=!tb?'':`<p class="bbig">${left>=0?`You have <b class="gain">${inr(left)}</b> left`:`You're <b class="loss">${inr(-left)}</b> over`} <span class="mute">of ${inr(tb)}</span></p>${daysLeft?`<p class="s mute" style="margin:0">${daysLeft} day${daysLeft>1?'s':''} to go${left>0?` · about ${inr(left/daysLeft)} a day`:''}</p>`:''}`;
   const show=bedit?rowsB:rowsB.filter(r=>r.B||r.b);
   const rollable=bud.roll&&bud.roll.on;
-  let html=show.map(r=>`<div class="brow ${r.k==='risk'?'warn':r.k}">
+  let html=!bedit?show.filter(r=>r.B).map(r=>simpleRow(r,sel)).join(''):show.map(r=>`<div class="brow ${r.k==='risk'?'warn':r.k}">
     <div class="bh1"><span class="nm"><i class="sw" style="background:${col(r.c)}"></i>${esc(r.c)}${r.ov?` <small class="ovt">only ${MN[sel-1]}</small>`:''}</span><span class="st">${esc(r.t)}</span></div>
     ${bedit?`<div class="bed"><span class="step"><button data-step="-500" data-c="${esc(r.c)}" aria-label="Lower ${esc(r.c)} budget by 500">−</button><input type="number" inputmode="numeric" min="0" step="500" data-c="${esc(r.c)}" value="${r.b||''}" placeholder="No limit" aria-label="Monthly budget for ${esc(r.c)}"><button data-step="500" data-c="${esc(r.c)}" aria-label="Raise ${esc(r.c)} budget by 500">+</button></span>${rollable&&r.b?`<button class="rollb" data-roll="${esc(r.c)}" aria-pressed="${rollOn(r.c)}" aria-label="Carry over unused ${esc(r.c)} budget">↻</button>`:''}${r.ov?`<button class="lnk" data-reset="${esc(r.c)}">Use usual ${inr(+bud.cats[r.c]||0)}</button>`:''}</div>`:''}
     ${r.B||!bedit?`<div class="bt" data-tip="${tip(`${r.c}\nSpent ${inr(r.s)}${r.B?` of ${inr(r.B)} (${Math.round(r.p*100)}%)`:''}${r.B&&pace<1?`\nBy today you'd expect ${inr(r.B*pace)}`:''}`)}"><span class="t"><span class="f" style="width:${r.B?Math.min(100,r.p*100):0}%"></span>${r.B&&pace<1&&r.k!=='paid'?`<span class="pace" style="left:${pace*100}%"></span>`:''}</span>
@@ -208,6 +203,13 @@ function bmodel(m){
   bc.sort((a,b)=>rank[a.k]-rank[b.k]||(a.cross||99)-(b.cross||99)||b.p-a.p);
   return {m,cur,dim,day,left,st,cats,bc,tb,ts,tp,tc:bc.reduce((a,x)=>a+x.ci,0),unb:cats.filter(x=>!x.B).reduce((a,x)=>a+x.s,0)};
 }
+// a category as people think about it: how much is left, and only a word of warning when it matters
+function simpleRow(x,mi){
+  const over=x.s>x.B, paid=x.k==='paid';
+  const v=paid?'✓ Paid':over?`${inr(x.s-x.B)} over`:`${inr(x.B-x.s)} left`;
+  const note=x.k==='risk'?(x.cross&&mi?`may run out by ${x.cross} ${MN[mi-1]}`:`heading for ${inr(x.proj)}`):'';
+  return `<div class="br2 ${x.k==='risk'?'warn':x.k}"><div class="b2h"><span class="nm"><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><b class="b2v">${v}</b></div><span class="t"><span class="f" style="width:${Math.min(100,x.B?x.s/x.B*100:0)}%"></span></span><small class="mute">${inr(x.s)} of ${inr(x.B)} spent${x.ci?` · includes ${inr(x.ci)} carried over`:''}${note?` · <span class="b2n">${note}</span>`:''}</small></div>`;
+}
 const kTxt=(x,M)=>x.k==='over'?`✕ Over by ${inr(x.s-x.B)}`:x.k==='risk'?(x.cross?`▲ On pace to go over by ${x.cross} ${MN[M.m-1]}`:`▲ Heading for ${inr(x.proj)}`):x.k==='warn'?`▲ ${Math.round(x.p*100)}% used`:x.k==='ok'?'✓ On track':x.k==='paid'?'✓ Paid':x.k==='none'?'No budget':'';
 function ring(p,pace,cls){const r=42,C=2*Math.PI*r,f=Math.min(1,p);return `<svg viewBox="0 0 100 100" class="ring ${cls}" aria-hidden="true"><circle cx="50" cy="50" r="${r}" class="rt"/><circle cx="50" cy="50" r="${r}" class="rf" stroke-dasharray="${C*f} ${C}" transform="rotate(-90 50 50)"/>${pace!=null&&pace<1?`<line x1="50" y1="2" x2="50" y2="15" class="rp" transform="rotate(${pace*360} 50 50)"/>`:''}</svg>`}
 function bhome(){
@@ -224,16 +226,12 @@ function bhome(){
   const first=M.bc.find(x=>x.k==='risk'&&x.cross)||M.bc.find(x=>x.k==='over');
   const nd=(dues.items||[]).filter(x=>x.due&&!paidMap.has(x.k)).map(x=>({...x,n:Math.round((new Date(x.due+'T12:00:00')-new Date(`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T12:00:00`))/864e5)})).filter(x=>x.n>=0).sort((a,b)=>a.n-b.n)[0];
   const safe=M.cur&&leftAmt>0?leftAmt/(M.left+1):0;
-  const tiles=[
-    M.cur?['Safe per day',leftAmt>0?inr(safe):'₹0',`for ${M.left+1} day${M.left?'s':''} incl. today`,leftAmt>0?'':'loss']:['Days',String(M.dim),'month ended',''],
-    ['Next card due',nd?nd.name.replace(/ card.*$/i,''):'None',nd?(nd.n?`in ${nd.n} day${nd.n>1?'s':''}`:'today')+(nd.total!=null&&!isNaN(nd.total)?' · '+inr(nd.total):''):'nothing due soon',nd&&nd.n<=3?'loss':''],
-  ];
-  $('bhome').innerHTML=`<div class="bhead"><div class="ringw">${ring(M.ts/M.tb,pace,cls)}<div class="rc"><b>${Math.round(M.ts/M.tb*100)}%</b><span>used</span></div></div>
-    <div><div class="eyebrow">Budget · ${esc(lbl)}</div><div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over'}</span></div><div class="mute s">${inr(M.ts)} of ${inr(M.tb)} budget used${M.cur?` · ${M.left} day${M.left===1?'':'s'} to go`:''}</div>
-    <div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:M.cur?`On track to finish ${inr(M.tb-M.tp)} under`:'Finished within budget'}</div></div></div>
-    <div class="tiles">${tiles.map(([l,v,s,c])=>`<div class="tile"><span class="l">${esc(l)}</span><b class="${c}">${esc(v)}</b><span class="s mute">${esc(s)}</span></div>`).join('')}</div>
-    <div class="blite">${M.bc.slice(0,3).map(x=>`<div class="bl ${x.k}"><div class="hl"><span><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="n">${inr(x.s)} <span class="mute">/ ${inr(x.B)}</span></span></div><span class="t"><span class="f" style="width:${Math.min(100,x.p*100)}%"></span>${pace!=null&&x.k!=='paid'?`<span class="pace" style="left:${pace*100}%"></span>`:''}${M.cur&&x.proj>x.s&&x.B?`<span class="pj" style="left:${Math.min(100,x.p*100)}%;width:${Math.max(0,Math.min(100,x.proj/x.B*100)-Math.min(100,x.p*100))}%"></span>`:''}</span><small class="st">${esc(kTxt(x,M))}</small></div>`).join('')}
-    ${M.bc.length>3?`<a class="go" href="#budget">All ${M.bc.length} budgets ›</a>`:''}${M.unb?`<p class="s mute" style="margin:8px 0 0">${inr(M.unb)} spent in categories with no budget. <a class="go" href="#budget">Add limits ›</a></p>`:''}</div>`;
+  $('bhome').innerHTML=`<div class="eyebrow">Budget · ${esc(lbl)}</div>
+    <div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over budget'}</span></div>
+    <div class="mute s">of ${inr(M.tb)}${M.cur?` · ${M.left+1} day${M.left?'s':''} to go${leftAmt>0?` · about ${inr(safe)} a day`:''}`:''}</div>
+    ${cls!=='ok'||M.cur?`<div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:`On track to finish ${inr(M.tb-M.tp)} under`}</div>`:''}
+    <div class="blist2">${M.bc.slice(0,3).map(x=>simpleRow(x,m)).join('')}</div>
+    <a class="go" href="#budget">See all ${M.bc.length} categor${M.bc.length>1?'ies':'y'} ›</a>`;
 }
 function bhistory(mc){
   const el=$('bhist');if(!el)return;
@@ -427,6 +425,7 @@ function render(){
   const mc=monthsCovered();
   const order=assignColors();
   requestAnimationFrame(()=>{const b=$('months').querySelector('[aria-pressed=true]');if(b)b.scrollIntoView({block:'nearest',inline:'center'})});
+  $('mpick').firstChild.textContent=sel===0?`${YEAR} so far `:`${new Date(YEAR,sel-1,1).toLocaleString('en-IN',{month:'long'})} ${YEAR} `;
   $('months').innerHTML=['Year',...MN].map((n,i)=>`<button data-m="${i}" aria-pressed="${i===sel}" ${i>mc?'disabled':''}>${n}</button>`).join('');
   const list=rows.filter(r=>inMonth(r,sel));
   const st=stats(list,sel===0?salSum(mc):salOf(sel));
@@ -600,7 +599,10 @@ function table(list,label){
 }
 
 /* ---------- events ---------- */
-const pick=m=>{sel=m;shown=200;try{localStorage.setItem('ef-m',sel)}catch{}render()};
+let mOpen=false;
+const mShow=o=>{mOpen=o;$('mpanel').hidden=!o;$('mpick').setAttribute('aria-expanded',String(o))};
+const pick=m=>{sel=m;shown=200;try{localStorage.setItem('ef-m',sel)}catch{}mShow(false);render()};
+$('mpick').addEventListener('click',()=>{mShow(!mOpen);if(mOpen){const b=$('months').querySelector('[aria-pressed=true]');if(b)b.scrollIntoView({block:'nearest',inline:'center'})}});
 $('months').addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.m)});
 for(const id of ['mchart','heat']){
   $(id).addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)pick(sel===+b.dataset.m?0:+b.dataset.m)});
