@@ -19,7 +19,7 @@ const status=t=>$('status').textContent=t;
 
 /* ---------- parsing ---------- */
 const num=s=>parseFloat(String(s).replace(/,/g,''));
-const clean=t=>String(t||'').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/\|/g,' ').replace(/\s+/g,' ');
+const clean=t=>String(t||'').replace(/\[image:[^\]]*\]/g,' ').replace(/<https?:[^>]*>/g,' ').replace(/\*+([^*\n]{1,60}?)\*+/g,'$1').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/&nbsp;/g,' ').replace(/&quot;/g,'"').replace(/\|/g,' ').replace(/\s+/g,' ');
 const tidy=s=>String(s||'').replace(/\s+/g,' ').replace(/[.,]+$/,'').trim();
 const A='([\\d,]+(?:\\.\\d+)?)';
 const R=[
