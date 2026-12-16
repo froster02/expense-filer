@@ -2,6 +2,7 @@ import { sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import * as gm from './gmail.js';
+import { initTheme } from './theme.js';
 
 let SAL=90000, YEAR=new Date().getFullYear(), SELF=/(?!)/;
 const selfT={test:x=>SELF.test(x)};
@@ -201,8 +202,8 @@ function bhome(){
     <div><div class="eyebrow">Budget · ${esc(lbl)}</div><div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over'}</span></div><div class="mute s">${inr(M.ts)} of ${inr(M.tb)} spent${M.cur?` · ${M.left} day${M.left===1?'':'s'} to go`:''}</div>
     <div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:M.cur?`On track to finish ${inr(M.tb-M.tp)} under`:'Finished within budget'}</div></div></div>
     <div class="tiles">${tiles.map(([l,v,s,c])=>`<div class="tile"><span class="l">${esc(l)}</span><b class="${c}">${esc(v)}</b><span class="s mute">${esc(s)}</span></div>`).join('')}</div>
-    <div class="blite">${M.bc.slice(0,6).map(x=>`<div class="bl ${x.k}"><div class="hl"><span><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="n">${inr(x.s)} <span class="mute">/ ${inr(x.B)}</span></span></div><span class="t"><span class="f" style="width:${Math.min(100,x.p*100)}%"></span>${pace!=null?`<span class="pace" style="left:${pace*100}%"></span>`:''}${M.cur&&x.proj>x.s&&x.B?`<span class="pj" style="left:${Math.min(100,x.p*100)}%;width:${Math.max(0,Math.min(100,x.proj/x.B*100)-Math.min(100,x.p*100))}%"></span>`:''}</span><small class="st">${esc(kTxt(x,M))}${M.cur&&x.k!=='over'?` · forecast ${inr(x.proj)}`:''}</small></div>`).join('')}
-    ${M.bc.length>6?`<a class="go" href="#budget">All ${M.bc.length} budgets ›</a>`:''}${M.unb?`<p class="s mute" style="margin:8px 0 0">${inr(M.unb)} spent in categories with no budget. <a class="go" href="#budget">Add limits ›</a></p>`:''}</div>`;
+    <div class="blite">${M.bc.slice(0,4).map(x=>`<div class="bl ${x.k}"><div class="hl"><span><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="n">${inr(x.s)} <span class="mute">/ ${inr(x.B)}</span></span></div><span class="t"><span class="f" style="width:${Math.min(100,x.p*100)}%"></span>${pace!=null?`<span class="pace" style="left:${pace*100}%"></span>`:''}${M.cur&&x.proj>x.s&&x.B?`<span class="pj" style="left:${Math.min(100,x.p*100)}%;width:${Math.max(0,Math.min(100,x.proj/x.B*100)-Math.min(100,x.p*100))}%"></span>`:''}</span><small class="st">${esc(kTxt(x,M))}${M.cur&&x.k!=='over'?` · forecast ${inr(x.proj)}`:''}</small></div>`).join('')}
+    ${M.bc.length>4?`<a class="go" href="#budget">All ${M.bc.length} budgets ›</a>`:''}${M.unb?`<p class="s mute" style="margin:8px 0 0">${inr(M.unb)} spent in categories with no budget. <a class="go" href="#budget">Add limits ›</a></p>`:''}</div>`;
 }
 function bhistory(mc){
   const el=$('bhist');if(!el)return;
@@ -293,7 +294,7 @@ function change(mc){
   const now=new Date();let t=sel||(now.getFullYear()===YEAR?now.getMonth():mc);if(t<2){$('chg').innerHTML='<p class="mute">Pick a month from February on to compare it with the month before.</p>';$('chgh').textContent='Change vs last month';return}
   const a=stats(rows.filter(r=>inMonth(r,t)),1),b=stats(rows.filter(r=>inMonth(r,t-1)),1);
   $('chgh').textContent=`${MN[t-1]} vs ${MN[t-2]}`+(sel?'':' (last full month)');
-  const cs=[...new Set([...Object.keys(a.cat),...Object.keys(b.cat)])].map(c=>({c,d:(a.cat[c]||0)-(b.cat[c]||0),cur:a.cat[c]||0,prev:b.cat[c]||0})).filter(x=>x.d).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d));
+  const cs=[...new Set([...Object.keys(a.cat),...Object.keys(b.cat)])].map(c=>({c,d:(a.cat[c]||0)-(b.cat[c]||0),cur:a.cat[c]||0,prev:b.cat[c]||0})).filter(x=>x.d).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,5);
   const mx=Math.max(1,...cs.map(x=>Math.abs(x.d))), td=a.spent-b.spent;
   $('chg').innerHTML=`<p style="margin:0 0 12px">Total ${td>=0?'up':'down'} <b class="${td>0?'loss':'gain'}">${inr(Math.abs(td))}</b> <span class="mute s">(${inr(b.spent)} → ${inr(a.spent)})</span></p>`+cs.map(x=>`<div class="drow" data-tip="${tip(`${x.c}\n${MN[t-2]}: ${inr(x.prev)}\n${MN[t-1]}: ${inr(x.cur)}`)}"><span class="nm"><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="dv"><i class="${x.d>0?'up':'dn'}" style="width:${Math.abs(x.d)/mx*50}%"></i><b></b></span><span class="n ${x.d>0?'loss':'gain'}">${x.d>0?'▲ +':'▼ −'}${inr(Math.abs(x.d))}</span></div>`).join('');
 }
@@ -414,9 +415,7 @@ function render(){
     ['Spent',inr(st.spent),'',dl(st.spent,prev&&prev.spent,true)||m(sel===0?`${inr(st.spent/mc)} a month on average`:'')],
     ['Income',inr(st.income),'',m(`${inr(SAL*months)} salary + ${inr(st.inc)} other`)+(st.recv?m(`${inr(st.recv)} from people not counted`):'')],
     [pl?'Profit':'Loss',inr(Math.abs(st.net)),pl?'gain':'loss',prev?m(`${pm}: ${prev.net>=0?'+':'−'}${inr(Math.abs(prev.net))}`):m('income minus spend')],
-    ['Salary used',Math.round(st.pct)+'%','',`<div class="meter"><i class="${st.pct>100?'over':''}" style="width:${Math.min(100,st.pct)}%"></i></div>`],
     ['Invested',inr(st.inv),'',dl(st.inv,prev&&prev.inv,false)||m('SIPs and funds, not spend')],
-    ['Not filed',String(st.unf),'',m('receipts still to file')],
   ];
   $('kpis').innerHTML=k.map(([l,v,c,s])=>`<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}">${esc(v)}</div>${s}</div>`).join('');
 
@@ -774,11 +773,61 @@ $('restore').addEventListener('change',async e=>{
     setTimeout(()=>location.reload(),1200);
   }catch(err){$('bkst').textContent='Could not restore that file: '+(err.message||err.code)}
 });
-$('signout').addEventListener('click',()=>sb.auth.signOut());
-$('gh').addEventListener('click',async()=>{
-  const {error}=await sb.auth.signInWithOAuth({provider:'github',options:{redirectTo:location.origin+location.pathname}});
-  if(error)$('lerr').textContent=error.message;
-});
+
+/* ---------- sign in, sign out, account menu ---------- */
+async function signIn(provider,btn){
+  $('lerr').textContent='';
+  const label=btn.querySelector('span'),was=label.textContent;
+  btn.dataset.l=was;btn.setAttribute('aria-busy','true');label.textContent=`Opening ${provider==='github'?'GitHub':'Google'}…`;
+  const {error}=await sb.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname}});
+  if(error){btn.removeAttribute('aria-busy');label.textContent=was;$('lerr').textContent=`Could not start sign in: ${error.message}`}
+}
+$('gh').addEventListener('click',()=>signIn('github',$('gh')));
+if(import.meta.env.VITE_AUTH_GOOGLE==='1'){$('gg').hidden=false;$('gg').addEventListener('click',()=>signIn('google',$('gg')))}
+// coming back from a browser back-swipe after starting sign in: reset the buttons
+addEventListener('pageshow',e=>{if(e.persisted)for(const b of [$('gh'),$('gg')])if(b.dataset.l){b.removeAttribute('aria-busy');b.querySelector('span').textContent=b.dataset.l}});
+{ // an OAuth error comes back in the URL: show it on the login card and clean the address bar
+  const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1));
+  const err=q.get('error_description')||h.get('error_description');
+  if(err){$('lerr').textContent=`Sign in did not finish: ${err}. Please try again.`;history.replaceState(null,'',location.pathname)}
+}
+// sign out asks for a second tap instead of a blocking dialog
+function armSignOut(btn){
+  let t=null;
+  btn.addEventListener('click',async()=>{
+    if(!btn.classList.contains('sure')){btn.classList.add('sure');btn.textContent='Tap again to sign out';t=setTimeout(()=>{btn.classList.remove('sure');btn.textContent='Sign out'},3500);return}
+    clearTimeout(t);btn.setAttribute('aria-busy','true');btn.textContent='Signing out…';
+    const {error}=await sb.auth.signOut({scope:'local'});
+    if(error){gm.forgetToken();location.hash='';location.reload()}
+  });
+}
+armSignOut($('signout'));armSignOut($('msignout'));
+const menuOpen=open=>{$('acctm').hidden=!open;$('mscrim').hidden=!open;$('acctb').setAttribute('aria-expanded',String(open));if(open)$('acctm').querySelector('button[aria-pressed=true]')?.focus()};
+$('acctb').addEventListener('click',()=>menuOpen($('acctm').hidden));
+$('mscrim').addEventListener('click',()=>menuOpen(false));
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('acctm').hidden){menuOpen(false);$('acctb').focus()}});
+$('msettings').addEventListener('click',()=>{menuOpen(false);location.hash='more'});
+function showUser(user){
+  const md=user.user_metadata||{},prov=(user.app_metadata||{}).provider||'github';
+  const name=md.user_name||md.preferred_username||md.full_name||md.name||user.email||'You';
+  const via=`${prov==='google'?'Google':'GitHub'} account${user.email&&user.email!==name?' · '+user.email:''}`;
+  const pic=md.avatar_url||md.picture;
+  const av=pic&&/^https:\/\//.test(pic)?`<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">`:esc((name.trim()[0]||'?').toUpperCase());
+  for(const id of ['acctb','mav','aav'])$(id).innerHTML=av;
+  $('acctb').hidden=false;
+  $('mname').textContent=$('who').textContent=name;
+  $('mvia').textContent=$('whovia').textContent=via;
+}
+
+/* folded sections remember whether you left them open */
+{
+  let open=[];try{open=JSON.parse(localStorage.getItem('ef-fold')||'[]')}catch{}
+  for(const d of document.querySelectorAll('details.fold,details.more-d')){
+    if(open.includes(d.id))d.open=true;
+    d.addEventListener('toggle',()=>{const s=new Set(open);d.open?s.add(d.id):s.delete(d.id);open=[...s];try{localStorage.setItem('ef-fold',JSON.stringify(open))}catch{}});
+  }
+}
+
 
 
 /* ---------- onboarding: Gmail address, then the script, then wait for first emails ---------- */
@@ -847,14 +896,14 @@ function onbWait(){
 $('reonb').addEventListener('click',openOnb);
 
 /* ---------- boot ---------- */
+initTheme();
 try{const m=localStorage.getItem('ef-m');if(m!==null&&!isNaN(+m))sel=+m;const y=localStorage.getItem('ef-y');if(y&&!isNaN(+y))YEAR=+y}catch{}
 route();render();
 let started=false;
 async function start(user){
   if(started)return;started=true;
   $('login').hidden=true;
-  const md=user.user_metadata||{};
-  $('who').textContent=`Signed in as ${md.user_name||md.preferred_username||md.full_name||user.email||'GitHub user'}`;
+  showUser(user);
   db=makeDb(user.id);
   syncMeta=(await loadDb())||{};
   if(+prefs.salary>0===false&&allRows.length)status('Set your monthly salary in More › Account.');
