@@ -10,10 +10,10 @@ let token = null, exp = 0;
 try { const t = JSON.parse(sessionStorage.getItem('ef-gt') || 'null'); if (t && t.exp > Date.now() + 60e3) { token = t.token; exp = t.exp; } } catch {}
 
 // Load the Google script early: requestAccessToken must run inside the tap, without awaiting anything first.
-let gsiReady = false;
+let gsiReady = false, gsiFailed = false;
 if (googleEnabled) {
   const s = document.createElement('script');
-  s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = () => { gsiReady = true; };
+  s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = () => { gsiReady = true; }; s.onerror = () => { gsiFailed = true; };
   document.head.appendChild(s);
 }
 
@@ -23,6 +23,7 @@ export const forgetToken = () => { token = null; exp = 0; try { sessionStorage.r
 // Call directly from a click handler.
 export function connect(hint) {
   return new Promise((resolve, reject) => {
+    if (gsiFailed) { reject(new Error('Google sign-in could not load (an ad blocker or the network may be blocking accounts.google.com). Allow it, or set up Gmail with the Apps Script instead.')); return; }
     if (!gsiReady || !window.google?.accounts?.oauth2) { reject(new Error('Google sign-in is still loading. Try again in a moment.')); return; }
     const client = google.accounts.oauth2.initTokenClient({
       client_id: CID, scope: SCOPE, login_hint: hint || undefined,
@@ -40,7 +41,13 @@ export function connect(hint) {
 }
 
 async function api(path) {
-  const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + token } });
+  let r;
+  // Retry rate limits and server errors: 1s, 2s, 4s.
+  for (let i = 0; ; i++) {
+    r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + token } });
+    if ((r.status !== 429 && r.status < 500) || i === 3) break;
+    await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i));
+  }
   if (r.status === 401) { forgetToken(); const e = new Error('Google access expired. Press Sync to reconnect.'); e.code = 'expired'; throw e; }
   if (!r.ok) throw new Error('Gmail error ' + r.status);
   return r.json();
@@ -53,11 +60,14 @@ function bodyOf(p) {
   let plain = '', html = '';
   (function walk(x) { if (!x) return; if (x.mimeType === 'text/plain' && x.body?.data) plain += b64(x.body.data); else if (x.mimeType === 'text/html' && x.body?.data) html += b64(x.body.data); (x.parts || []).forEach(walk); })(p);
   if (plain) return plain;
-  return html.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  // Tags become spaces so table cells don't run together; DOMParser then decodes every entity (&#8377; → ₹).
+  const text = html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  return new DOMParser().parseFromString(text, 'text/html').documentElement.textContent.replace(/\u00a0/g, ' ');
 }
 const header = (m, n) => ((m.payload?.headers || []).find((h) => h.name.toLowerCase() === n) || {}).value || '';
 
 // Messages after `since` that are not in `known`, shaped like inbox rows.
+// partial = some messages could not be read, so the caller must not move its checkpoint past them.
 export async function fetchAlerts(since, known, onProgress) {
   const q = ALERTS + ' after:' + fmt(since);
   const ids = []; let page = '';
@@ -65,17 +75,19 @@ export async function fetchAlerts(since, known, onProgress) {
     const r = await api('/messages?maxResults=500&q=' + encodeURIComponent(q) + (page ? '&pageToken=' + page : ''));
     for (const m of r.messages || []) if (!known.has(m.id)) ids.push(m);
     page = r.nextPageToken || '';
-  } while (page && ids.length < 5000);
-  const out = []; let done = 0;
+  } while (page); // no cap: skipping older ids would lose them for good once the checkpoint moves
+  const out = []; let done = 0, partial = false;
   const work = async () => {
     while (ids.length) {
       const { id } = ids.shift();
-      const m = await api('/messages/' + id + '?format=full');
+      let m;
+      try { m = await api('/messages/' + id + '?format=full'); }
+      catch (e) { partial = true; if (e.code === 'expired') ids.length = 0; onProgress && onProgress(++done); continue; }
       out.push({ id: m.id, thread_id: m.threadId, sent_at: new Date(+m.internalDate).toISOString(), subject: header(m, 'subject'), body: bodyOf(m.payload).slice(0, 6000) });
       onProgress && onProgress(++done);
     }
   };
   const total = ids.length; onProgress && onProgress(0, total);
   await Promise.all([work(), work(), work(), work()]);
-  return out;
+  return { msgs: out, partial };
 }

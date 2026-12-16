@@ -648,9 +648,11 @@ async function saveRows(newRows){
 
 /* ---------- sync: parse emails the Gmail script pushed into the inbox table ---------- */
 function prog(p){$('prog').style.display=p==null?'none':'block';$('prog').firstElementChild.style.width=(p||0)*100+'%'}
-let syncMeta={};
+let syncMeta={},again=false;
 async function sync(){
-  if(busy||!db)return;busy=true;$('sync').disabled=true;
+  if(!db)return;
+  if(busy){again=true;return} // run once more after this one, e.g. Gmail was connected mid-sync
+  busy=true;$('sync').disabled=true;
   try{
     const known=new Set(allRows.map(r=>r.id));
     let since=syncMeta.inbox||'1970-01-01T00:00:00Z',newest=since;const found=[];let seen=0;
@@ -671,10 +673,10 @@ async function sync(){
     if(useGoogle()&&gm.hasToken()){
       const since=gAt?new Date(gAt-3*864e5):new Date(new Date().getFullYear(),0,1);
       const started=Date.now();let total=0;
-      const msgs=await gm.fetchAlerts(since,known,(d,t)=>{if(t!=null)total=t;status(`Reading Gmail… ${d} of ${total}`);prog(.1+.7*d/Math.max(1,total))});
+      const {msgs,partial}=await gm.fetchAlerts(since,known,(d,t)=>{if(t!=null)total=t;status(`Reading Gmail… ${d} of ${total}`);prog(.1+.7*d/Math.max(1,total))});
       for(const m of msgs){const o=parse((m.subject||'')+' '+(m.body||''));if(o&&!known.has(m.id)){found.push(mk(o,{id:m.id,date:m.sent_at,threadId:m.thread_id},{id:m.thread_id}));known.add(m.id)}}
       googleDues(msgs);
-      gAt=started;
+      if(!partial)gAt=started; // else retry the unread ones next time
     }
     if(found.length){status('Saving…');prog(.8);await saveRows(found)}
     const now=Date.now();syncMeta={at:now,by:'page',inbox:newest,gmailAt:gAt};await db.doc('meta/sync').set(syncMeta);
@@ -685,10 +687,10 @@ async function sync(){
     gmailState();
     if(useGoogle()&&!gm.hasToken())status(`${allRows.length} transactions · tap Sync to read new Gmail alerts`);
   }catch(err){status(err.code==='expired'?err.message:'Sync failed: '+(err.message||err.code||'unknown error'))}
-  finally{busy=false;$('sync').disabled=false;prog(null)}
+  finally{busy=false;$('sync').disabled=false;prog(null);if(again){again=false;sync()}}
 }
 async function syncDues(force){
-  if(!db||(!force&&Date.now()-(dues.at||0)<12*3600e3))return;
+  if(!db||useGoogle()||(!force&&Date.now()-(dues.at||0)<12*3600e3))return;
   try{
     const after=new Date(Date.now()-75*864e5).toISOString();
     const {data,error}=await sb.from('inbox').select('id,thread_id,sent_at,subject,body').gt('sent_at',after).ilike('subject','%statement%').limit(200);
@@ -724,7 +726,7 @@ $('psal').addEventListener('input',e=>{const v=Math.max(0,Math.round(+e.target.v
 $('precv').addEventListener('change',e=>{prefs.countReceived=e.target.checked;render();savePrefs()});
 $('pself').addEventListener('input',e=>{prefs.selfName=e.target.value.trim().slice(0,40);applyPrefs();render();savePrefs()});
 async function gmailState(){
-  if(useGoogle()){$('gstate').textContent=`${prefs.gmail}: connected with Google. New alerts are read when you open the app or tap Sync.`;return}
+  if(useGoogle()){$('gstate').textContent=!prefs.gmail?'not connected yet.':gm.hasToken()?`${prefs.gmail}: connected with Google. New alerts are read when you open the app or tap Sync.`:`${prefs.gmail}: Google access has expired. Tap Sync to sign in again and read new alerts.`;return}
   const {count}=await sb.from('inbox').select('id',{count:'exact',head:true});
   const {data}=await sb.from('inbox').select('received_at').order('received_at',{ascending:false}).limit(1);
   $('gstate').textContent=(prefs.gmail?prefs.gmail+': ':'')+(count?`connected. ${count} emails received, latest ${new Date(data[0].received_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}.`:'not connected yet.');
@@ -794,7 +796,7 @@ function closeOnb(){clearInterval(onbTimer);$('onb').hidden=true}
 $('onbf1').addEventListener('submit',async e=>{
   e.preventDefault();
   const email=$('oemail').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return;
-  prefs.gmail=email;prefs.gmailVia='script';const sal=Math.round(+$('osal').value||0);if(sal>0)prefs.salary=sal;
+  prefs.gmail=email;prefs.gmailVia='script';gm.forgetToken();const sal=Math.round(+$('osal').value||0);if(sal>0)prefs.salary=sal;
   const sn=$('oself').value.trim();if(sn)prefs.selfName=sn.slice(0,40);
   applyPrefs();render();
   const btn=e.submitter;if(btn)btn.disabled=true;
@@ -842,7 +844,7 @@ function onbWait(){
   };
   tick();onbTimer=setInterval(tick,6000);
 }
-$('reonb').addEventListener('click',()=>{gm.forgetToken();openOnb()});
+$('reonb').addEventListener('click',openOnb);
 
 /* ---------- boot ---------- */
 try{const m=localStorage.getItem('ef-m');if(m!==null&&!isNaN(+m))sel=+m;const y=localStorage.getItem('ef-y');if(y&&!isNaN(+y))YEAR=+y}catch{}
@@ -862,7 +864,7 @@ async function start(user){
   else syncDues();
 }
 sb.auth.onAuthStateChange((ev,session)=>{
-  if(ev==='SIGNED_OUT'){location.hash='';location.reload();return}
+  if(ev==='SIGNED_OUT'){gm.forgetToken();location.hash='';location.reload();return}
   if(session&&session.user)setTimeout(()=>start(session.user),0);
 });
 sb.auth.getSession().then(({data})=>{if(data.session)start(data.session.user);else{$('login').hidden=false;status('Signed out')}});
