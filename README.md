@@ -6,6 +6,8 @@ Personal expense tracker built from bank and card alert emails (INR). Each perso
 
 - **Frontend**: static Vite app (`index.html`, `src/`), deployed on Vercel.
 - **Auth**: Supabase Auth with the GitHub provider, and optionally Google (`VITE_AUTH_GOOGLE=1`). The avatar in the header opens the account menu: appearance and sign out.
+- **Salary**: More › Account › Edit, then Save. A preview shows how profit and savings rate change first. A change applies from this month on or to the whole year, kept per month in `settings/prefs.salaryHist`, so past months keep the salary you had.
+- **Budget carry over**: unused budget moves into next month, up to one extra month's limit (Travel and Shopping uncapped). Overspend is not deducted. Resets each January. On by default, switchable overall or per category (`budgets/default.roll`).
 - **Appearance**: Auto (follows the device), Light, Dark and Eye comfort (warm, low glare). Saved per device.
 - **Data**: Supabase Postgres (`supabase/migrations`). Row level security limits every row to its owner.
   - `docs`: one row per document (`months/YYYY-MM`, `marks/<msgId>`, `budgets/default`, `rules/<KEY>`, `settings/prefs`, `meta/*`).
