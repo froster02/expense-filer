@@ -421,6 +421,57 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .toast{position:fixed;z-index:80;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-size:0.875rem;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:calc(100vw - 32px)}
 .toast[hidden]{display:none}
 @media (prefers-reduced-transparency:reduce){header.bar,.tabs{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* ---------- declutter pass ---------- */
+#bhome .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+#kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:600px){#kpis{gap:8px}#kpis .kpi{padding:10px}#kpis .kpi .v{font-size:18px}#kpis .kpi .l{font-size:10px;letter-spacing:.03em}#kpis .delta{font-size:11px}}
+.bsum3{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:6px}
+@media(max-width:600px){.bsum3{gap:8px}.bsum3 .kpi{padding:10px}.bsum3 .kpi .v{font-size:18px}.bsum3 .kpi .l{font-size:10px;letter-spacing:.03em}.bsum3 .delta{font-size:11px}}
+.bsum3[hidden]{display:none}
+.hbtns{display:flex;gap:8px;align-items:center}
+.hbtns button{min-height:36px;font-size:14px;border-radius:999px}
+button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;font-weight:700}
+.bhelp{background:var(--card2);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.bhelp[hidden],.btools[hidden]{display:none}
+.btools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 6px;padding:10px;border-radius:12px;background:var(--card2)}
+.btools .seg{flex-wrap:wrap}
+.blist .brow{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 0}
+.blist .bh1{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.blist .bh1 .nm{font-weight:600}
+.blist .st{font-size:13px;text-align:right;white-space:nowrap}
+.brow.paid .f{background:var(--good)}.brow.paid .st{color:var(--good)}
+.brow.warn .st{color:var(--warn)}.brow.ok .st{color:var(--good);font-weight:600}
+.blist .bt small{display:block;margin-top:4px}
+.blist .bt small .carry{display:inline;font-size:inherit}
+.bed{display:flex;gap:8px;align-items:center}
+.bed .step{flex:1}
+.bed .rollb{min-width:44px;min-height:44px;margin:0;font-size:18px}
+.bun{margin:12px 0 0}
+.bun .lnk,.bempty .lnk{font-size:13px}
+.bl.paid .f{background:var(--good)}.bl.paid .st{color:var(--good)}
+.crow{grid-template-columns:minmax(0,1fr) auto 40px}
+#merch[hidden],#big[hidden]{display:none}
+#topseg button{min-height:34px;font-size:13px;padding:0 12px}
+#big .li{grid-template-columns:minmax(0,1fr) auto}
+#big .li .chip{display:none}
+/* receipts: one compact row per payment, grouped by day */
+.rday{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;margin:16px 0 2px}
+.rday:first-child{margin-top:4px}
+.ri{grid-template-columns:40px minmax(0,1fr) auto;gap:8px;padding:6px 0;min-height:56px}
+.fchk{width:40px;height:44px}
+.fchk span{width:24px;height:24px;border-radius:8px}
+.ri .rm{gap:3px}
+.ri .rm b{font-size:15px}
+.rmeta{display:flex;gap:8px;align-items:center;min-width:0}
+.rmeta .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ri .cchip{position:relative;margin:0;padding:0 22px 0 9px;min-height:24px;font-size:12px;font-weight:600;flex:none}
+.ri .cchip::after{position:absolute;right:0;margin:0 8px 0 0;font-size:9px}
+.ri .cchip select{position:absolute;inset:0;width:100%;opacity:0;font-size:16px;min-height:0;cursor:pointer}
+.ri .ra b{font-size:15px}
+.empty{display:grid;gap:10px;justify-items:start;padding:8px 0}
+.chips{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:28px}
+#lsum{font-size:13px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -502,7 +553,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <!-- HOME -->
   <div class="view" data-view="home">
     <div class="rollnote" id="rollnote" role="status" hidden></div>
-    <div class="alerts" id="alerts" hidden></div>
     <section class="card bw" id="bhome"></section>
     <section class="card hero">
       <p class="finding" id="finding">Reading your bank and card alerts…</p>
@@ -518,12 +568,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <!-- BUDGET -->
   <div class="view" data-view="budget">
     <section class="card" id="budget">
-      <div class="ch"><h2 id="bh">Budget</h2><span class="s mute" id="bsaved"></span></div>
-      <div class="bact"><span class="seg" id="bscope" hidden></span><button id="bfill">Fill blanks from my averages</button><label class="tog"><input type="checkbox" id="broll"><span>↻ Carry over unused</span></label></div>
-      <p class="s mute" id="brollh" hidden style="margin:-6px 0 12px">What you don't spend in a category moves into next month, up to one extra month's limit (Travel and Shopping have no cap). Overspending is not taken off next month. Starts again each January. Turn it off for a category with its ↻ button.</p>
-      <div class="kpis" id="bsum"></div>
+      <div class="ch"><h2 id="bh">Budget</h2><span class="hbtns"><button class="info" id="binfo" aria-expanded="false" aria-controls="bhelp" aria-label="How budgets work">i</button><button id="bedit">Edit limits</button></span></div>
+      <p class="s mute bhelp" id="bhelp" hidden>The tick on each bar is where your spending should be by today. With carry over on, whatever you don't spend in a category moves into next month, up to one extra month's limit (Travel and Shopping have no cap). Overspending isn't taken off next month, and carry over starts again each January.</p>
+      <div class="kpis bsum3" id="bsum"></div>
+      <div class="btools" id="btools" hidden><span class="seg" id="bscope" hidden></span><button id="bfill">Fill blanks from my averages</button><label class="tog"><input type="checkbox" id="broll"><span>↻ Carry over unused</span></label><span class="s mute" id="bsaved" aria-live="polite"></span></div>
       <div class="blist" id="brows"></div>
-      <p class="s mute" style="margin:12px 0 0">Use − and + to move a limit by ₹500. The tick on a bar is where you should be by today.</p>
     </section>
     <details class="card fold" id="f-bhist"><summary><h2>Budget history</h2><span class="s mute">Last 6 months</span></summary><div class="fb"><p class="s mute" id="bhisth" style="margin:0 0 10px"></p><div id="bhist"></div><p class="s mute" style="margin:10px 0 0">Share of each month's budget you used. Red means over. "Usual" is your median spend over the last 3 months.</p></div></details>
     <details class="card fold" id="f-sav"><summary><h2>Savings rate</h2></summary><div class="fb"><div class="ch"><p class="s mute" id="savh" style="margin:0"></p><label class="s mute gl">Goal <input type="number" id="sgoal" min="0" max="90" step="5" inputmode="numeric" aria-label="Savings goal percent">%</label></div><div id="sav"></div><p class="s mute" style="margin:10px 0 0">Saved = income minus spend. Investments count as saved. The tick is your goal.</p></div></details>
@@ -546,10 +595,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="ch"><h2 id="calh">Daily spend</h2></div>
       <div id="cal"></div>
     </section>
-    <div class="g g-2">
-      <section class="card"><h2>Biggest expenses</h2><div id="big"></div></section>
-      <section class="card"><h2>Top merchants</h2><div class="bars" id="merch"></div></section>
-    </div>
+    <section class="card"><div class="ch"><h2>Top spending</h2><span class="seg" id="topseg" role="group" aria-label="Show"><button data-v="pay" aria-pressed="true">Payments</button><button data-v="mer" aria-pressed="false">Merchants</button></span></div><div id="big"></div><div class="bars" id="merch" hidden></div></section>
     <p class="sect">More breakdowns</p>
     <details class="card fold" id="f-food"><summary><h2>Food and quick delivery</h2><span class="s mute">Swiggy, Zomato, Blinkit, Zepto…</span></summary><div class="fb"><div class="kpis" id="foodk"></div><div class="g g-21" style="margin-top:16px"><div id="foodm"></div><div class="bars" id="fooda"></div></div></div></details>
     <details class="card fold" id="f-via"><summary><h2>Paid via</h2></summary><div class="fb"><div class="bars" id="via"></div></div></details>
@@ -560,7 +606,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <!-- RECEIPTS -->
   <div class="view" data-view="receipts">
     <section class="card rcard">
-      <div class="ch"><h2 id="lh">Receipts</h2></div>
+      <div class="ch"><h2 id="lh">Receipts</h2><span class="s mute" id="lsum"></span></div>
       <input type="search" id="q" placeholder="Search merchant or card" aria-label="Search merchant">
       <div class="chips">
         <label class="tog"><input type="checkbox" id="unf"><span>Not filed</span></label>
@@ -594,7 +640,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="setg">
         <label>Your surname as banks show it <input type="text" id="pself" placeholder="for spotting transfers between your own accounts" autocomplete="off"></label>
       </div>
-      <label class="chk"><input type="checkbox" id="precv"> Count money received from people as income <span class="s mute">(off: repayments from friends and family don't inflate your profit)</span></label>
+      <label class="chk"><input type="checkbox" id="precv"> Count money received from people as income <span class="s mute">(off: repayments from friends and family don't inflate your savings)</span></label>
       <p class="s mute" id="psaved" style="margin:6px 0 0"></p>
     </section>
     <details class="card fold" id="f-tidy"><summary><h2 id="tidyh">Tidy up "Other"</h2></summary><div class="fb"><p class="s mute" style="margin:0 0 10px">Pick a category once and every payment to that merchant follows it.</p><div id="tidy" class="tall"></div><div id="rulelist"></div></div></details>
@@ -614,7 +660,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <details class="card fold" id="f-backup"><summary><h2>Backup and restore</h2></summary><div class="fb"><p class="s mute" style="margin:0 0 10px">Every change also keeps the previous version on the server. This downloads everything in your account as one file.</p>
       <button id="backup">Download backup (JSON)</button> <label class="filebtn"><input type="file" id="restore" accept=".json,application/json" hidden><span>Restore or import a backup</span></label> <span class="s mute" id="bkst"></span>
       <p class="s mute" style="margin:10px 0 0">Restoring only adds: it never removes or overwrites a transaction, budget or edit you already have.</p></div></details>
-    <footer id="foot" class="s mute">All amounts in INR. Salary assumed <span class="salv">₹90,000</span> a month. Data comes from bank and card alert emails your Gmail script sends here; anything a bank did not email about is not here.</footer>
+    <footer id="foot" class="s mute">All amounts in INR. Salary <span class="salv">₹90,000</span> a month, change it in Account above. Data comes from the bank and card alert emails your Gmail sends here, so anything a bank didn't email about isn't included.</footer>
   </div>
 </main>
 
