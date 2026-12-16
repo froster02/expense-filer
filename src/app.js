@@ -1,6 +1,7 @@
 import { sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
+import * as gm from './gmail.js';
 
 let SAL=90000, YEAR=new Date().getFullYear(), SELF=/(?!)/;
 const selfT={test:x=>SELF.test(x)};
@@ -572,14 +573,24 @@ async function sync(){
       prog(.1+.6*Math.min(1,seen/3000));
       if(data.length<1000)break;
     }
+    let gAt=syncMeta.gmailAt||null;
+    if(useGoogle()&&gm.hasToken()){
+      const since=gAt?new Date(gAt-3*864e5):new Date(new Date().getFullYear(),0,1);
+      const started=Date.now();let total=0;
+      const msgs=await gm.fetchAlerts(since,known,(d,t)=>{if(t!=null)total=t;status(`Reading Gmail… ${d} of ${total}`);prog(.1+.7*d/Math.max(1,total))});
+      for(const m of msgs){const o=parse((m.subject||'')+' '+(m.body||''));if(o&&!known.has(m.id)){found.push(mk(o,{id:m.id,date:m.sent_at,threadId:m.thread_id},{id:m.thread_id}));known.add(m.id)}}
+      googleDues(msgs);
+      gAt=started;
+    }
     if(found.length){status('Saving…');prog(.8);await saveRows(found)}
-    const now=Date.now();syncMeta={at:now,by:'page',inbox:newest};await db.doc('meta/sync').set(syncMeta);
+    const now=Date.now();syncMeta={at:now,by:'page',inbox:newest,gmailAt:gAt};await db.doc('meta/sync').set(syncMeta);
     allRows.push(...found);applyYear();
     status(`${found.length} new · ${allRows.length} transactions · synced ${new Date(now).toLocaleTimeString('en-IN',{timeStyle:'short'})}`);
     render();
-    await syncDues(true);
+    if(!useGoogle())await syncDues(true);else if(dues._dirty){delete dues._dirty;await db.doc('meta/dues').set(dues);render()}
     gmailState();
-  }catch(err){status('Sync failed: '+(err.message||err.code||'unknown error'))}
+    if(useGoogle()&&!gm.hasToken())status(`${allRows.length} transactions · tap Sync to read new Gmail alerts`);
+  }catch(err){status(err.code==='expired'?err.message:'Sync failed: '+(err.message||err.code||'unknown error'))}
   finally{busy=false;$('sync').disabled=false;prog(null)}
 }
 async function syncDues(force){
@@ -598,7 +609,18 @@ function mk(o,m,th){
   const r={id:m.id,th:th.id||m.threadId,date:istDate(m.date),ts:new Date(m.date).getTime(),d:o.d,a:o.a,mer:o.mer,via:o.via||'',vpa:o.vpa||''};
   r.cat=categorise(o);return r;
 }
-$('sync').addEventListener('click',()=>sync());
+const useGoogle=()=>gm.googleEnabled&&prefs.gmailVia==='google';
+function googleDues(msgs){
+  const latest={};for(const x of dues.items||[])latest[x.k]=x;let ch=false;
+  for(const m of msgs){if(!/statement/i.test(m.subject||''))continue;const x=parseDue({id:m.id,subject:m.subject,snippet:String(m.body||'').slice(0,1500),date:m.sent_at,viewUrl:'https://mail.google.com/mail/u/0/#all/'+encodeURIComponent(m.thread_id||'')});
+    if(x&&(!latest[x.k]||latest[x.k].stmt<x.stmt)){latest[x.k]={...x,total:isNaN(x.total)?null:x.total,min:isNaN(x.min)?null:x.min};ch=true}}
+  if(ch)dues={items:Object.values(latest),at:Date.now(),_dirty:true};
+}
+function syncTap(){
+  if(useGoogle()&&!gm.hasToken()){gm.connect(prefs.gmail).then(()=>sync()).catch(e=>status(e.message));return}
+  sync();
+}
+$('sync').addEventListener('click',syncTap);
 
 /* ---------- account, Gmail script, backup ---------- */
 function saveFile(name,blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
@@ -607,6 +629,7 @@ function savePrefs(){clearTimeout(pTimer);pTimer=setTimeout(async()=>{try{await 
 $('psal').addEventListener('input',e=>{const v=Math.max(0,Math.round(+e.target.value||0));prefs.salary=v||null;applyPrefs();render();savePrefs()});
 $('pself').addEventListener('input',e=>{prefs.selfName=e.target.value.trim().slice(0,40);applyPrefs();render();savePrefs()});
 async function gmailState(){
+  if(useGoogle()){$('gstate').textContent=`${prefs.gmail}: connected with Google. New alerts are read when you open the app or tap Sync.`;return}
   const {count}=await sb.from('inbox').select('id',{count:'exact',head:true});
   const {data}=await sb.from('inbox').select('received_at').order('received_at',{ascending:false}).limit(1);
   $('gstate').textContent=(prefs.gmail?prefs.gmail+': ':'')+(count?`connected. ${count} emails received, latest ${new Date(data[0].received_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}.`:'not connected yet.');
@@ -664,19 +687,19 @@ $('gh').addEventListener('click',async()=>{
 /* ---------- onboarding: Gmail address, then the script, then wait for first emails ---------- */
 let onbTimer=null;
 function onbStep(n){
-  for(const sec of document.querySelectorAll('#onb section'))sec.hidden=+sec.dataset.s!==n;
-  $('onbn').textContent=`Step ${n} of 3`;$('oskip').hidden=n===3&&!$('odone').hidden;
+  for(const sec of document.querySelectorAll('#onb section'))sec.hidden=sec.dataset.s!==String(n);
+  $('onbn').textContent=n==='g'?'Last step':`Step ${n} of 3`;$('oskip').hidden=n===3&&!$('odone').hidden;
   clearInterval(onbTimer);if(n===3)onbWait();
 }
 function openOnb(){
   $('oemail').value=prefs.gmail||'';$('osal').value=+prefs.salary>0?prefs.salary:'';$('oself').value=prefs.selfName||'';
-  $('onb').hidden=false;onbStep(1);setTimeout(()=>$('oemail').focus(),50);
+  $('onb').hidden=false;if(gm.googleEnabled){onbStep('g')}else{onbStep(1);setTimeout(()=>$('oemail').focus(),50)}
 }
 function closeOnb(){clearInterval(onbTimer);$('onb').hidden=true}
 $('onbf1').addEventListener('submit',async e=>{
   e.preventDefault();
   const email=$('oemail').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return;
-  prefs.gmail=email;const sal=Math.round(+$('osal').value||0);if(sal>0)prefs.salary=sal;
+  prefs.gmail=email;prefs.gmailVia='script';const sal=Math.round(+$('osal').value||0);if(sal>0)prefs.salary=sal;
   const sn=$('oself').value.trim();if(sn)prefs.selfName=sn.slice(0,40);
   applyPrefs();render();
   const btn=e.submitter;if(btn)btn.disabled=true;
@@ -695,7 +718,17 @@ $('onbf1').addEventListener('submit',async e=>{
 $('ocopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('oscript').textContent);$('ocopy').textContent='Copied ✓'}catch{$('ocopy').textContent='Open "Show the script" and copy it'}});
 $('onext2').addEventListener('click',()=>onbStep(3));
 $('oback').addEventListener('click',()=>onbStep(1));
-$('oskip').addEventListener('click',closeOnb);
+$('oskip').addEventListener('click',()=>{closeOnb();if(!prefs.gmail){prefs.onbSkipped=true;db.doc('settings/prefs').set(prefs).catch(()=>{})}});
+$('gscript').addEventListener('click',()=>{onbStep(1);setTimeout(()=>$('oemail').focus(),50)});
+$('gconn').addEventListener('click',()=>{
+  $('gerr').textContent='';
+  gm.connect(prefs.gmail).then(async()=>{
+    const email=(await gm.profileEmail()).toLowerCase();
+    prefs.gmail=email;prefs.gmailVia='google';delete prefs.onbSkipped;
+    await db.doc('settings/prefs').set(prefs);
+    closeOnb();location.hash='#home';await sync();
+  }).catch(e=>{$('gerr').textContent=e.message});
+});
 $('odone').addEventListener('click',()=>{closeOnb();location.hash='#home'});
 async function inboxCount(){const {count}=await sb.from('inbox').select('id',{count:'exact',head:true});return count||0}
 function onbWait(){
@@ -714,7 +747,7 @@ function onbWait(){
   };
   tick();onbTimer=setInterval(tick,6000);
 }
-$('reonb').addEventListener('click',openOnb);
+$('reonb').addEventListener('click',()=>{gm.forgetToken();openOnb()});
 
 /* ---------- boot ---------- */
 try{const m=localStorage.getItem('ef-m');if(m!==null&&!isNaN(+m))sel=+m;const y=localStorage.getItem('ef-y');if(y&&!isNaN(+y))YEAR=+y}catch{}
@@ -729,7 +762,7 @@ async function start(user){
   syncMeta=(await loadDb())||{};
   if(+prefs.salary>0===false&&allRows.length)status('Set your monthly salary in More › Account.');
   gmailState().catch(()=>{});
-  if(!prefs.gmail){openOnb();return}
+  if(!prefs.gmail&&!prefs.onbSkipped){openOnb();return}
   if(!syncMeta.at||Date.now()-syncMeta.at>15*60e3)await sync();
   else syncDues();
 }

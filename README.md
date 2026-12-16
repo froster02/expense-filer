@@ -26,3 +26,7 @@ npm run dev
 ```
 
 Supported alert formats: HDFC, Axis, ICICI, HSBC and Pluxee. Other banks need new patterns in `parse()` in `src/app.js`.
+
+## Gmail via Google sign-in (optional, simpler for users)
+
+Set `VITE_GOOGLE_CLIENT_ID` to a Google OAuth web client id. Users then tap **Connect Gmail** and the page reads alerts with a short-lived `gmail.readonly` token in the browser (no script). Google Cloud setup: enable the Gmail API, OAuth consent screen External in Testing with each user added as a test user and the `gmail.readonly` scope, web client with `https://expense-filer.vercel.app` as an authorised JavaScript origin. In Testing mode Google asks users to re-approve about weekly.

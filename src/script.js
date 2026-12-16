@@ -1,7 +1,7 @@
 // Builds the Google Apps Script each person pastes into script.google.com.
 // It runs inside their own Google account, reads only bank and card emails,
 // and sends them to the `ingest` function with their personal token.
-const ALERTS = 'from:(alerts@hdfcbank.bank.in OR alerts@hdfcbank.net OR nachautoemailer@hdfcbank.net OR alerts@axis.bank.in OR alerts@axisbank.com OR credit_cards@icici.bank.in OR credit_cards@icicibank.com OR customercare@icicibank.com OR hsbc@hsbc.bank.in OR hsbc@mail.hsbc.co.in OR alerts@mail.hsbc.co.in OR noreply-cardinfo@services.pluxee.in OR cc.statements@axis.bank.in OR cc.statements@axisbank.com OR creditcardstatement@mail.hsbc.bank.in OR creditcardstatement@mail.hsbc.co.in)';
+export const ALERTS = 'from:(alerts@hdfcbank.bank.in OR alerts@hdfcbank.net OR nachautoemailer@hdfcbank.net OR alerts@axis.bank.in OR alerts@axisbank.com OR credit_cards@icici.bank.in OR credit_cards@icicibank.com OR customercare@icicibank.com OR hsbc@hsbc.bank.in OR hsbc@mail.hsbc.co.in OR alerts@mail.hsbc.co.in OR noreply-cardinfo@services.pluxee.in OR cc.statements@axis.bank.in OR cc.statements@axisbank.com OR creditcardstatement@mail.hsbc.bank.in OR creditcardstatement@mail.hsbc.co.in)';
 
 export function appsScript({ url, key, token, email }) {
   return `// Expense filer: sends your bank and card alert emails to your Expense filer account.
