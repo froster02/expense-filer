@@ -92,15 +92,15 @@ const catOf=r=>{if(marks[r.id]&&marks[r.id].cat)return marks[r.id].cat;let c=cat
 const isFiled=r=>!!(marks[r.id]&&marks[r.id].filed);
 const counted=r=>r.d==='D'&&!EXCL.has(catOf(r))&&catOf(r)!==INV;
 function stats(list,months){
-  let spent=0,inv=0,inc=0,cr=0,db_=0,unf=0;const cat={},flowD={},flowC={};
+  let spent=0,inv=0,inc=0,recv=0,cr=0,db_=0,unf=0;const cat={},flowD={},flowC={};
   for(const r of list){
     const c=catOf(r);
     if(r.d==='D'){db_+=r.a;flowD[c]=(flowD[c]||0)+r.a;if(c===INV)inv+=r.a;else if(!EXCL.has(c)){spent+=r.a;cat[c]=(cat[c]||0)+r.a}}
-    else{cr+=r.a;flowC[c]=(flowC[c]||0)+r.a;if(!EXCL.has(c)&&c!=='Salary')inc+=r.a}
+    else{cr+=r.a;flowC[c]=(flowC[c]||0)+r.a;if(c==='Received from people'&&!prefs.countReceived)recv+=r.a;else if(!EXCL.has(c)&&c!=='Salary')inc+=r.a}
     if(!isFiled(r)&&!EXCL.has(c))unf++;
   }
   const income=SAL*months+inc;
-  return {spent,inv,inc,income,net:income-spent,left:income-spent-inv,cr,db:db_,cat,flowD,flowC,unf,pct:spent/(SAL*months)*100};
+  return {spent,inv,inc,recv,income,net:income-spent,left:income-spent-inv,cr,db:db_,cat,flowD,flowC,unf,pct:spent/(SAL*months)*100};
 }
 const inMonth=(r,m)=>m===0||+r.date.slice(5,7)===m;
 const monthsCovered=()=>{const now=new Date();return now.getFullYear()===YEAR?now.getMonth()+1:12};
@@ -122,6 +122,7 @@ function budget(st,mc){
   $('bscope').hidden=!sel;
   if(sel)$('bscope').innerHTML=`<span class="s mute">Edits apply to</span><button data-s="all" aria-pressed="${bscope==='all'}">Every month</button><button data-s="month" aria-pressed="${bscope==='month'}">Only ${MN[sel-1]}</button>`;
   let tb=0,ts=0,over=0;
+  const FM=sel?bmodel(sel):null;
   const rowsB=SPEND.map(c=>{const b=sel?eff(c,sel):(+bud.cats[c]||0);let B=0;if(sel)B=b;else for(let m=1;m<=mc;m++)B+=eff(c,m);
     const s=st.cat[c]||0, ov=sel&&hasOv(c,sel);let k,t;
     if(!B){k=s?'none':'idle';t=s?'No budget set':''}
@@ -130,7 +131,10 @@ function budget(st,mc){
     else if(s>=B*.8){k='warn';t='▲ Near limit'}
     else{k='ok';t='✓ On track'}
     if(B){tb+=B;ts+=s}
-    return {c,b,B,s,k,t,ov,p:B?s/B:0}});
+    const fm=FM&&FM.cats.find(x=>x.c===c);let fc='';
+    if(fm&&FM.cur){if(B&&fm.k==='risk'){k='warn';t=fm.cross?`▲ Crosses on ${fm.cross} ${MN[sel-1]}`:'▲ Heading over'}fc=`forecast ${inr(fm.proj)}`}
+    else if(fm&&!B&&fm.u)fc=`usual ${inr(fm.u)}`;
+    return {c,b,B,s,k,t,ov,p:B?s/B:0,fc}});
   const rank={over:0,warn:1,ok:2,none:3,idle:4};
   rowsB.sort((a,b)=>rank[a.k]-rank[b.k]||b.p-a.p||b.s-a.s);
   const left=tb-ts, daysLeft=sel&&pace<1?dim-now.getDate()+1:0;
@@ -142,11 +146,76 @@ function budget(st,mc){
     <span class="nm"><i class="sw" style="background:${col(r.c)}"></i><span>${esc(r.c)}${r.ov?`<small class="ovt">Only ${MN[sel-1]} · usual ${inr(+bud.cats[r.c]||0)} <button class="lnk" data-reset="${esc(r.c)}">Reset</button></small>`:''}</span></span>
     <span class="step"><button data-step="-500" data-c="${esc(r.c)}" aria-label="Lower ${esc(r.c)} budget by 500">−</button><input type="number" inputmode="numeric" min="0" step="500" data-c="${esc(r.c)}" value="${r.b||''}" placeholder="₹ /month" aria-label="Monthly budget for ${esc(r.c)}"><button data-step="500" data-c="${esc(r.c)}" aria-label="Raise ${esc(r.c)} budget by 500">+</button></span>
     <div class="bt" data-tip="${tip(`${r.c}\nSpent ${inr(r.s)}${r.B?` of ${inr(r.B)} (${Math.round(r.p*100)}%)`:''}${r.B&&pace<1?`\nBy today you'd expect ${inr(r.B*pace)}`:''}`)}"><span class="t"><span class="f" style="width:${r.B?Math.min(100,r.p*100):0}%"></span>${r.B&&pace<1?`<span class="pace" style="left:${pace*100}%"></span>`:''}</span>
-      <small class="mute">${inr(r.s)}${r.B?` of ${inr(r.B)} · ${Math.round(r.p*100)}%`:' spent'}</small></div>
+      <small class="mute">${inr(r.s)}${r.B?` of ${inr(r.B)} · ${Math.round(r.p*100)}%`:' spent'}${r.fc?` · ${esc(r.fc)}`:''}</small></div>
     <span class="st">${esc(r.t)}</span></div>`).join('');
   const bl=rowsB.filter(r=>r.B).slice(0,5);
-  $('bmini').innerHTML=bl.length?`<div class="bm"><p class="sum" style="margin:0">${left>=0?`<b class="gain">${inr(left)}</b> left of ${inr(tb)}`:`<b class="loss">${inr(-left)}</b> over ${inr(tb)}`}${daysLeft&&left>0?` · <b>${inr(left/daysLeft)}</b> a day for ${daysLeft} days`:''}</p>${bl.map(r=>`<div class="row ${r.k}"><span><i class="sw" style="background:${col(r.c)}"></i>${esc(r.c)}</span><span class="s ${r.k==='over'?'loss':''}">${inr(r.s)} / ${inr(r.B)}</span><span class="t"><span class="f" style="width:${Math.min(100,r.p*100)}%"></span></span></div>`).join('')}</div>`:`<p class="mute" style="margin:0">No budgets yet. <a class="go" href="#budget">Set them in Budget ›</a></p>`;
   $('bdot').hidden=!rowsB.some(r=>r.k==='over'||r.k==='warn');
+}
+/* ---------- budget forecast ---------- */
+let mtot={};
+const ymOf=(y,m)=>`${y}-${pad(m)}`;
+function buildMonthTotals(){mtot={};for(const r of allRows)if(counted(r)){const k=r.date.slice(0,7)+'|'+catOf(r);mtot[k]=(mtot[k]||0)+r.a}}
+function usual(c,m){ // median of the 3 months before month m of YEAR (crosses into last year)
+  const v=[];for(let i=1;i<=3;i++){const d=new Date(YEAR,m-1-i,1);const k=ymOf(d.getFullYear(),d.getMonth()+1);if(d.getFullYear()<YEAR&&!allRows.some(r=>r.date.startsWith(k)))continue;v.push(mtot[k+'|'+c]||0)}
+  if(!v.length)return 0;v.sort((a,b)=>a-b);return v[Math.floor(v.length/2)];
+}
+const LUMPY=new Set(['Rent & home','Bills & utilities','Subscriptions','Travel','Health & fitness','Cash withdrawal']); // paid in one go, not day by day
+function bmodel(m){
+  const now=new Date(), cur=now.getFullYear()===YEAR&&now.getMonth()+1===m;
+  const dim=new Date(YEAR,m,0).getDate(), day=cur?now.getDate():dim, left=dim-day;
+  const st=stats(rows.filter(r=>inMonth(r,m)),1);
+  const w=day>=10?.65:day>=5?.4:.2;
+  const cats=SPEND.map(c=>{
+    const B=eff(c,m), s=st.cat[c]||0, u=usual(c,m), lumpy=LUMPY.has(c), rate=lumpy?0:w*(s/day)+(1-w)*(u/dim), proj=s+rate*left; // one-off categories are not projected
+    let cross=null;if(B&&s<B&&rate>0&&left>0){const d=day+Math.ceil((B-s)/rate);if(d<=dim)cross=d}
+    let k='idle';if(B){k=s>B?'over':proj>B*1.02?'risk':s>=B*.8?'warn':'ok'}else if(s)k='none';
+    return {c,B,s,u,proj,cross,k,p:B?s/B:0}});
+  const bc=cats.filter(x=>x.B), tb=bc.reduce((a,x)=>a+x.B,0), ts=bc.reduce((a,x)=>a+x.s,0), tp=bc.reduce((a,x)=>a+Math.max(x.s,x.proj),0);
+  const rank={over:0,risk:1,warn:2,ok:3,none:4,idle:5};
+  bc.sort((a,b)=>rank[a.k]-rank[b.k]||(a.cross||99)-(b.cross||99)||b.p-a.p);
+  return {m,cur,dim,day,left,st,cats,bc,tb,ts,tp,unb:cats.filter(x=>!x.B).reduce((a,x)=>a+x.s,0)};
+}
+const kTxt=(x,M)=>x.k==='over'?`✕ Over by ${inr(x.s-x.B)}`:x.k==='risk'?(x.cross?`▲ Crosses on ${x.cross} ${MN[M.m-1]}`:`▲ Heading for ${inr(x.proj)}`):x.k==='warn'?`▲ ${Math.round(x.p*100)}% used`:x.k==='ok'?'✓ On track':x.k==='none'?'No budget':'';
+function ring(p,pace,cls){const r=42,C=2*Math.PI*r,f=Math.min(1,p);return `<svg viewBox="0 0 100 100" class="ring ${cls}" aria-hidden="true"><circle cx="50" cy="50" r="${r}" class="rt"/><circle cx="50" cy="50" r="${r}" class="rf" stroke-dasharray="${C*f} ${C}" transform="rotate(-90 50 50)"/>${pace!=null&&pace<1?`<line x1="50" y1="2" x2="50" y2="15" class="rp" transform="rotate(${pace*360} 50 50)"/>`:''}</svg>`}
+function bhome(){
+  const now=new Date(), m=sel||(now.getFullYear()===YEAR?now.getMonth()+1:12), M=bmodel(m);
+  const lbl=`${MN[m-1]}${sel?'':' (this month)'}`;
+  if(!M.tb){
+    const est=SPEND.reduce((a,c)=>a+Math.ceil((usual(c,m)||0)/500)*500,0);
+    $('bhome').innerHTML=`<div class="bempty"><h2>Set your monthly budget</h2><p class="mute" style="margin:6px 0 14px">Give each category a limit and the app tracks it every day: what's left, a safe amount per day, and a warning before a category goes over.</p><div class="row2"><button class="pri" id="bquick">Use my usual spend${est?` (${inr(est)})`:''}</button><a class="go" href="#budget">Set by hand ›</a></div></div>`;
+    $('bquick').onclick=()=>{for(const c of SPEND){const u=usual(c,m);if(!bud.cats[c]&&u)bud.cats[c]=Math.ceil(u/500)*500}saveBudgets();render()};
+    return;
+  }
+  const leftAmt=M.tb-M.ts, pace=M.cur?M.day/M.dim:null, endDiff=M.tb-M.tp;
+  const cls=M.ts>M.tb?'over':M.tp>M.tb*1.02?'risk':'ok';
+  const first=M.bc.find(x=>x.k==='risk'&&x.cross)||M.bc.find(x=>x.k==='over');
+  const nd=(dues.items||[]).filter(x=>x.due&&!paidMap.has(x.k)).map(x=>({...x,n:Math.round((new Date(x.due+'T12:00:00')-new Date(`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T12:00:00`))/864e5)})).filter(x=>x.n>=0).sort((a,b)=>a.n-b.n)[0];
+  const safe=M.cur&&leftAmt>0?leftAmt/(M.left+1):0;
+  const tiles=[
+    M.cur?['Safe per day',leftAmt>0?inr(safe):'₹0',`for ${M.left+1} day${M.left?'s':''} incl. today`,leftAmt>0?'':'loss']:['Days',String(M.dim),'month ended',''],
+    [M.cur?'Month end forecast':'Month total',inr(M.cur?M.tp:M.ts),M.cur?(endDiff>=0?`${inr(endDiff)} under budget`:`${inr(-endDiff)} over budget`):`budget ${inr(M.tb)}`,(M.cur?endDiff:M.tb-M.ts)>=0?'gain':'loss'],
+    ['Next to go over',first?first.c:'Nothing',first?(first.k==='over'?`over by ${inr(first.s-first.B)}`:`crosses ${first.cross} ${MN[m-1]}`):'all on track',first?'loss':'gain'],
+    ['Next card due',nd?nd.name.replace(/ card.*$/i,''):'None',nd?(nd.n?`in ${nd.n} day${nd.n>1?'s':''}`:'today')+(nd.total!=null&&!isNaN(nd.total)?' · '+inr(nd.total):''):'nothing due soon',nd&&nd.n<=3?'loss':''],
+  ];
+  $('bhome').innerHTML=`<div class="bhead"><div class="ringw">${ring(M.ts/M.tb,pace,cls)}<div class="rc"><b>${Math.round(M.ts/M.tb*100)}%</b><span>used</span></div></div>
+    <div><div class="eyebrow">Budget · ${esc(lbl)}</div><div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over'}</span></div><div class="mute s">${inr(M.ts)} of ${inr(M.tb)} spent${M.cur?` · ${M.left} day${M.left===1?'':'s'} to go`:''}</div>
+    <div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:M.cur?`On track to finish ${inr(M.tb-M.tp)} under`:'Finished within budget'}</div></div></div>
+    <div class="tiles">${tiles.map(([l,v,s,c])=>`<div class="tile"><span class="l">${esc(l)}</span><b class="${c}">${esc(v)}</b><span class="s mute">${esc(s)}</span></div>`).join('')}</div>
+    <div class="blite">${M.bc.slice(0,6).map(x=>`<div class="bl ${x.k}"><div class="hl"><span><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="n">${inr(x.s)} <span class="mute">/ ${inr(x.B)}</span></span></div><span class="t"><span class="f" style="width:${Math.min(100,x.p*100)}%"></span>${pace!=null?`<span class="pace" style="left:${pace*100}%"></span>`:''}${M.cur&&x.proj>x.s&&x.B?`<span class="pj" style="left:${Math.min(100,x.p*100)}%;width:${Math.max(0,Math.min(100,x.proj/x.B*100)-Math.min(100,x.p*100))}%"></span>`:''}</span><small class="st">${esc(kTxt(x,M))}${M.cur&&x.k!=='over'?` · forecast ${inr(x.proj)}`:''}</small></div>`).join('')}
+    ${M.bc.length>6?`<a class="go" href="#budget">All ${M.bc.length} budgets ›</a>`:''}${M.unb?`<p class="s mute" style="margin:8px 0 0">${inr(M.unb)} spent in categories with no budget. <a class="go" href="#budget">Add limits ›</a></p>`:''}</div>`;
+}
+function bhistory(mc){
+  const el=$('bhist');if(!el)return;
+  const ms=[];for(let m=Math.max(1,mc-5);m<=mc;m++)ms.push(m);
+  const cs=SPEND.filter(c=>ms.some(m=>eff(c,m)));
+  if(!cs.length){el.innerHTML='<p class="mute">Set budgets to see how each month went.</p>';$('bhisth').textContent='';return}
+  let over=0,cells=0;
+  const rowsH=cs.map(c=>{let n=0,k=0;const td=ms.map((m,j)=>{const o=j<ms.length-4?' old':'',B=eff(c,m),s=mtot[ymOf(YEAR,m)+'|'+c]||0;if(!B)return `<td class="hc${o}">–</td>`;k++;cells++;const p=s/B;if(p>1){n++;over++}
+      return `<td class="hc${o} ${p>1?'over':p>.9?'warn':'ok'}" data-tip="${tip(`${c} · ${MN[m-1]}\n${inr(s)} of ${inr(B)} (${Math.round(p*100)}%)`)}">${Math.round(p*100)}%</td>`}).join('');
+    const u=usual(c,mc+1>12?12:mc+1), sug=Math.ceil(u/500)*500;
+    return `<tr><th><i class="sw" style="background:${col(c)}"></i>${esc(c)}<small class="mute">${n?`over in ${n} of ${k}`:'never over'}${sug&&Math.abs(sug-(+bud.cats[c]||0))>=500?` · usual ${inr(u)}`:''}</small></th>${td}</tr>`}).join('');
+  $('bhisth').innerHTML=`Over budget in <b class="${over?'loss':'gain'}">${over} of ${cells}</b> category-months`;
+  el.innerHTML=`<div class="hscroll"><table class="htab"><thead><tr><th></th>${ms.map((m,j)=>`<th class="${j<ms.length-4?'old':''}">${MN[m-1]}</th>`).join('')}</tr></thead><tbody>${rowsH}</tbody></table></div>`;
 }
 function setBudget(c,v){
   if(sel&&bscope==='month'){const k=ymKey(sel);(bud.months[k]??={})[c]=v}
@@ -159,7 +228,7 @@ function fillAverages(){
   saveBudgets();render();$('bsaved').textContent=n?`Filled ${n} from your ${full}-month average`:'Nothing blank to fill';
 }
 /* ---------- rules, recurring, food, savings, change, dues, export ---------- */
-let rules={}, prefs={savingsGoal:30,salary:null,selfName:''}, dues={items:[],at:0}, catCache=new Map();
+let rules={}, prefs={savingsGoal:30,salary:null,selfName:'',countReceived:false}, dues={items:[],at:0}, catCache=new Map();
 const mkey=s=>String(s||'Unknown').replace(/[\s\d]+$/,'').replace(/\s+/g,' ').trim().toUpperCase()||'UNKNOWN';
 const rkey=k=>k.replace(/[^A-Z0-9]+/g,'_').slice(0,120)||'UNKNOWN';
 const baseCat=r=>{const ru=rules[rkey(mkey(r.mer))];if(ru&&ru.d===r.d)return ru.cat;if(r.cat==='Other')return categorise({d:r.d,mer:r.mer||'',vpa:r.vpa||''});return r.cat};
@@ -245,13 +314,34 @@ function parseDue(m){
   }else return null;
   x.stmt=D;x.url=String(m.viewUrl||'').startsWith('https://mail.google.com/')?m.viewUrl:'';x.id=m.id;return x;
 }
+const BANKS=['ICICI','HSBC','AXIS','HDFC','SBI','KOTAK'];
+let paidMap=new Map();
+function matchPayments(){
+  paidMap=new Map();
+  const items=[...(dues.items||[])].filter(x=>x.stmt).sort((a,b)=>(a.due||a.stmt)<(b.due||b.stmt)?-1:1);
+  const pays=allRows.filter(r=>r.d==='D'&&catOf(r)==='Card bill payment').sort((a,b)=>a.date<b.date?-1:1);
+  const used=new Set();
+  for(const x of items){
+    const bank=(BANKS.find(b=>new RegExp('\\b'+b+'\\b','i').test(x.k||x.name))||'').toUpperCase();
+    const end=x.due?new Date(new Date(x.due+'T12:00:00').getTime()+5*864e5).toISOString().slice(0,10):'9999';
+    const cand=pays.filter(r=>!used.has(r.id)&&r.date>=x.stmt&&r.date<=end);
+    const txt=r=>`${r.mer||''} ${r.vpa||''}`.toUpperCase();
+    let hit=cand.filter(r=>bank&&txt(r).includes(bank));
+    if(!hit.length)hit=cand.filter(r=>!BANKS.some(b=>txt(r).includes(b)));
+    if(!hit.length)continue;
+    const sum=hit.reduce((a,r)=>a+r.a,0);
+    const sure=x.total!=null&&!isNaN(x.total)?sum>=x.total-1:bank&&hit.some(r=>txt(r).includes(bank));
+    hit.forEach(r=>used.add(r.id));
+    paidMap.set(x.k,{sum,date:hit[hit.length-1].date,sure,via:hit[hit.length-1].mer||''});
+  }
+}
 function renderDues(){
   const now=new Date(),today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
   const it=[...(dues.items||[])].sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:1);
   const dl=d=>Math.round((new Date(d+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);
-  const known=it.filter(x=>x.due&&dl(x.due)>=0&&x.total!=null).reduce((a,x)=>a+x.total,0);
+  const known=it.filter(x=>x.due&&dl(x.due)>=0&&x.total!=null&&!isNaN(x.total)&&!paidMap.has(x.k)).reduce((a,x)=>a+x.total,0);
   $('dueh').innerHTML=known?`<b>${inr(known)}</b> due on upcoming statements <span class="mute s">(where the email shows the amount)</span>`:it.length?'<span class="mute s">Latest statement from each card, from your statement emails</span>':'';
-  $('dues').innerHTML=it.length?it.map(x=>{const n=x.due?dl(x.due):null;const st=n==null?'':n<0?`<span class="mute">due date passed ${fmtD(x.due)}</span>`:n<=5?`<span class="loss">▲ due ${n?`in ${n} day${n===1?'':'s'}`:'today'}, ${fmtD(x.due)}</span>`:`due ${fmtD(x.due)} · ${n} days`;
+  $('dues').innerHTML=it.length?it.map(x=>{const n=x.due?dl(x.due):null,pd=paidMap.get(x.k);const st=pd?`<span class="gain">✓ ${pd.sure?'Paid':'Looks paid'}: ${inr(pd.sum)} on ${fmtD(pd.date)}${pd.sure?'':' · '+esc(pd.via)}</span>`:n==null?'':n<0?`<span class="mute">due date passed ${fmtD(x.due)}</span>`:n<=5?`<span class="loss">▲ due ${n?`in ${n} day${n===1?'':'s'}`:'today'}, ${fmtD(x.due)}</span>`:`due ${fmtD(x.due)} · ${n} days`;
     return `<div class="li"><div><b>${esc(x.name)}</b><span class="s mute">statement ${esc(fmtD(x.stmt))}${st?' · ':''}</span><span class="s">${st}</span></div><span class="s mute">${x.min!=null?'min '+inr(x.min):''}</span><span class="n">${x.total!=null?inr2(x.total):x.locked?(x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">Locked PDF ↗</a>`:'In locked PDF'):'–'}</span></div>`}).join('')+`<p class="s mute" style="margin:10px 0 0">HSBC puts the amount and due date only inside a password-protected PDF, so those show the statement date and a link to the email.</p>`
     :`<p class="mute">${db?'Card statements load on the next sync.':'Sign in to load card statements.'}</p>`;
 }
@@ -261,7 +351,7 @@ function alerts(){
   const m=now.getMonth()+1,st=stats(rows.filter(r=>inMonth(r,m)),1),out=[];
   for(const c of SPEND){const b=eff(c,m),s=st.cat[c]||0;if(b&&s>=b*.8)out.push(s>b?`<span class="al over">✕ ${esc(c)} over by ${inr(s-b)}</span>`:`<span class="al warn">▲ ${esc(c)} at ${Math.round(s/b*100)}%</span>`)}
   const today=`${now.getFullYear()}-${pad(m)}-${pad(now.getDate())}`;
-  for(const x of dues.items||[]){if(!x.due)continue;const n=Math.round((new Date(x.due+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n>=0&&n<=5)out.push(`<span class="al warn">▲ ${esc(x.name)} due ${n?`in ${n} day${n>1?'s':''}`:'today'}${x.total!=null?' · '+inr(x.total):''}</span>`)}
+  for(const x of dues.items||[]){if(!x.due||paidMap.has(x.k))continue;const n=Math.round((new Date(x.due+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n>=0&&n<=5)out.push(`<span class="al warn">▲ ${esc(x.name)} due ${n?`in ${n} day${n>1?'s':''}`:'today'}${x.total!=null?' · '+inr(x.total):''}</span>`)}
   $('alerts').hidden=!out.length;$('alerts').innerHTML=`<b>Heads up for ${MN[m-1]}</b>`+out.join('');
 }
 
@@ -301,7 +391,7 @@ function daysIn(){
 }
 
 function render(){
-  catCache.clear();
+  catCache.clear();buildMonthTotals();matchPayments();
   const mc=monthsCovered();
   const order=assignColors();
   requestAnimationFrame(()=>{const b=$('months').querySelector('[aria-pressed=true]');if(b)b.scrollIntoView({block:'nearest',inline:'center'})});
@@ -320,7 +410,7 @@ function render(){
   const m=s=>`<span class="delta mute">${esc(s)}</span>`;
   const k=[
     ['Spent',inr(st.spent),'',dl(st.spent,prev&&prev.spent,true)||m(sel===0?`${inr(st.spent/mc)} a month on average`:'')],
-    ['Income',inr(st.income),'',m(`${inr(SAL*months)} salary + ${inr(st.inc)} other`)],
+    ['Income',inr(st.income),'',m(`${inr(SAL*months)} salary + ${inr(st.inc)} other`)+(st.recv?m(`${inr(st.recv)} from people not counted`):'')],
     [pl?'Profit':'Loss',inr(Math.abs(st.net)),pl?'gain':'loss',prev?m(`${pm}: ${prev.net>=0?'+':'−'}${inr(Math.abs(prev.net))}`):m('income minus spend')],
     ['Salary used',Math.round(st.pct)+'%','',`<div class="meter"><i class="${st.pct>100?'over':''}" style="width:${Math.min(100,st.pct)}%"></i></div>`],
     ['Invested',inr(st.inv),'',dl(st.inv,prev&&prev.inv,false)||m('SIPs and funds, not spend')],
@@ -352,6 +442,7 @@ function render(){
   donut(st,prev,label,pm);
   budget(st,mc);
   $('rbadge').hidden=!st.unf;$('rbadge').textContent=st.unf>99?'99+':st.unf;
+  bhome();bhistory(mc);
   alerts();savings(mc);change(mc);recurring();renderDues();food(mc);tidyUp();
   heat(order,mc);
   calendar(byDay,cnt,label);
@@ -373,7 +464,7 @@ function render(){
   const fl=[...Object.entries(st.flowC).map(([c,v])=>['C',c,v]),...Object.entries(st.flowD).map(([c,v])=>['D',c,v])].sort((a,b)=>b[2]-a[2]);
   $('flowsum').innerHTML=`Total credits <b class="gain">${inr(st.cr)}</b> · total debits <b class="loss">${inr(st.db)}</b> <span class="mute s">(bank alerts, before excluding transfers)</span>`;
   $('flow').innerHTML=hbars(fl.map(([d,c,v])=>({k:(d==='C'?'+ ':'− ')+c,v,c:d==='C'?'var(--good)':'var(--pink)',cls:EXCL.has(c)?'ex':'',tip:`${d==='C'?'Credit':'Debit'} · ${c}\n${inr(v)}${EXCL.has(c)?'\nLeft out of profit and loss':''}`})),x=>inr(x.v));
-  $('rules').innerHTML=`<b>How profit or loss is worked out</b><br>Income = ${inr(SAL)} salary a month + real credits (refunds, cashback, money from people, dividends). Spend = every card or account debit except card bill payments (the card spends are already counted), transfers between your own accounts, and investments. Faded rows are left out of both. Any actual salary credit is ignored so it isn't counted twice. Change a row's category below and the numbers update.`;
+  $('rules').innerHTML=`<b>How profit or loss is worked out</b><br>Income = ${inr(SAL)} salary a month + real credits (refunds, cashback, dividends${prefs.countReceived?', money from people':''}).${prefs.countReceived?'':' Money received from people is shown but not counted as income, since it is usually paying you back. Change that in More › Account.'} Spend = every card or account debit except card bill payments (the card spends are already counted), transfers between your own accounts, and investments. Faded rows are left out of both. Any actual salary credit is ignored so it isn't counted twice. Change a row's category below and the numbers update.`;
 
   const cv=$('fcat').value;$('fcat').innerHTML='<option value="">All categories</option>'+CATS.map(c=>`<option ${c===cv?'selected':''}>${esc(c)}</option>`).join('');
   table(list,label);
@@ -515,6 +606,7 @@ function applyPrefs(){
   for(const el of document.querySelectorAll('.salv'))el.textContent=inr(SAL);
   if(document.activeElement!==$('psal'))$('psal').value=+prefs.salary>0?prefs.salary:'';
   if(document.activeElement!==$('pself'))$('pself').value=prefs.selfName||'';
+  $('precv').checked=!!prefs.countReceived;
 }
 function applyYear(){
   const ys=[...new Set([new Date().getFullYear(),...allRows.map(r=>+r.date.slice(0,4))])].sort((a,b)=>b-a);
@@ -627,6 +719,7 @@ function saveFile(name,blob){const u=URL.createObjectURL(blob),a=document.create
 let pTimer=null;
 function savePrefs(){clearTimeout(pTimer);pTimer=setTimeout(async()=>{try{await db.doc('settings/prefs').set(prefs);$('psaved').textContent='Saved'}catch(err){$('psaved').textContent='Could not save: '+(err.code||err.message)}},500)}
 $('psal').addEventListener('input',e=>{const v=Math.max(0,Math.round(+e.target.value||0));prefs.salary=v||null;applyPrefs();render();savePrefs()});
+$('precv').addEventListener('change',e=>{prefs.countReceived=e.target.checked;render();savePrefs()});
 $('pself').addEventListener('input',e=>{prefs.selfName=e.target.value.trim().slice(0,40);applyPrefs();render();savePrefs()});
 async function gmailState(){
   if(useGoogle()){$('gstate').textContent=`${prefs.gmail}: connected with Google. New alerts are read when you open the app or tap Sync.`;return}

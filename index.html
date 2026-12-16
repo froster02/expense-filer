@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Expenses">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon-192.png">
 <meta name="theme-color" content="#081d33">
 <title>Expense filer</title>
 <meta name="claude:search" content="A personal expense tracker that reads bank and card alert emails and turns them into an itemised ledger in rupees. You filter by month or category, tick receipts as filed, and see spending against a monthly salary with profit or loss. Deep navy page with large figures, stacked monthly bars, a category donut, a category by month heatmap, a daily spend calendar, top merchants and payment methods, a budget per category with progress bars and pace markers, recurring charges, card due dates, a food delivery tracker, savings rate and month on month change, with CSV export, like a budgeting dashboard or spend tracker.">
@@ -298,6 +303,41 @@ button.wide{width:100%}
 .code{white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;font-size:11px;padding:10px;border-radius:8px;background:rgba(127,127,127,.12)}
 .yrrow{padding-bottom:6px}
 .filebtn span{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600;cursor:pointer}
+
+/* budget widget */
+.bw .bhead{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;align-items:center}
+.ringw{position:relative;width:112px;height:112px}.ring{width:100%;height:100%}
+.ring .rt{fill:none;stroke:var(--card2);stroke-width:10}.ring .rf{fill:none;stroke:var(--good);stroke-width:10;stroke-linecap:round}
+.ring.risk .rf{stroke:var(--warn)}.ring.over .rf{stroke:var(--pink)}.ring .rp{stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+.ringw .rc{position:absolute;inset:0;display:grid;place-content:center;text-align:center;line-height:1.1}.ringw .rc b{font-size:24px}.ringw .rc span{font-size:12px;color:var(--mute)}
+.bw .big{font-size:30px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}.bw .big span{font-size:16px;font-weight:400;color:var(--mute)}
+.verdict{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--card2)}
+.verdict.ok{color:var(--good)}.verdict.risk{color:var(--warn)}.verdict.over{color:var(--pink)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
+@media(min-width:760px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tile{display:flex;flex-direction:column;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px}
+:root[data-theme=light] .tile{background:var(--card2)}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) .tile{background:var(--card2)}}
+.tile .l{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600}.tile b{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blite{display:grid;gap:12px}.bl .hl{display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;font-weight:600}.bl .hl .n{font-variant-numeric:tabular-nums}
+.bl .t{display:block;height:10px}.bl .pace{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
+.bl .pj{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(90deg,var(--warn) 0 3px,transparent 3px 6px);opacity:.7}
+.bl.ok .f{background:var(--good)}.bl.warn .f,.bl.risk .f{background:var(--warn)}.bl.over .f{background:var(--pink)}
+.bl .st{display:block;margin-top:4px;font-size:13px;color:var(--mute)}.bl.over .st{color:var(--pink)}.bl.risk .st,.bl.warn .st{color:var(--warn)}
+.bempty h2{font-size:20px}.row2{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+button.pri{background:var(--sky);color:var(--bg);border-color:transparent;font-weight:700;min-height:48px;padding:0 18px;border-radius:14px}
+.hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.htab{border-collapse:separate;border-spacing:4px;width:100%;font-size:13px}
+.htab th{text-align:left;font-weight:600;white-space:nowrap;padding-right:6px}.htab th small{display:block;font-weight:400}
+.htab thead th{text-align:center;color:var(--mute)}.hc{text-align:center;border-radius:8px;padding:8px 4px;background:var(--card2);font-variant-numeric:tabular-nums;font-weight:600}
+.hc.ok{color:var(--good)}.hc.warn{color:var(--warn)}.hc.over{background:var(--pink);color:#fff}
+.htab th:first-child{white-space:normal;min-width:110px}.hc{min-width:46px}
+@media(max-width:430px){.htab .old{display:none}.htab{font-size:12px}}
+.chk{display:flex;gap:10px;align-items:flex-start;margin-top:12px;line-height:1.4}.chk input{flex:none;margin-top:1px}
+/* iPhone polish */
+html{-webkit-text-size-adjust:100%}
+body{overscroll-behavior-y:none}
+button,a,.tabs a{touch-action:manipulation}
+@media(max-width:430px){.w{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}main{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}.bw .bhead{grid-template-columns:96px minmax(0,1fr);gap:14px}.ringw{width:96px;height:96px}.bw .big{font-size:26px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -375,14 +415,11 @@ button.wide{width:100%}
   <!-- HOME -->
   <div class="view" data-view="home">
     <div class="alerts" id="alerts" hidden></div>
+    <section class="card bw" id="bhome"></section>
     <section class="card hero">
       <p class="finding" id="finding">Reading your bank and card alerts…</p>
       <div class="kpis" id="kpis"></div>
       <div class="facts" id="facts"></div>
-    </section>
-    <section class="card">
-      <div class="ch"><h2>Budget check</h2><a class="go" href="#budget">Edit budgets ›</a></div>
-      <div id="bmini"></div>
     </section>
     <div class="g g-2">
       <section class="card"><div class="ch"><h2 id="chgh">Change vs last month</h2></div><div id="chg"></div></section>
@@ -399,6 +436,7 @@ button.wide{width:100%}
       <div class="blist" id="brows"></div>
       <p class="s mute" style="margin:12px 0 0">Set a monthly limit for each category, or use − and + to move it by ₹500. In a month view you choose whether a change applies to every month or only that month. The tick on a bar is where you should be by today.</p>
     </section>
+    <section class="card"><div class="ch"><h2>Budget history</h2></div><p class="s mute" id="bhisth" style="margin:0 0 10px"></p><div id="bhist"></div><p class="s mute" style="margin:10px 0 0">Share of each month's budget you used. Red means over. "Usual" is your median spend over the last 3 months, a fair starting point for a limit.</p></section>
     <section class="card"><div class="ch"><h2>Savings rate by month</h2><label class="s mute gl">Goal <input type="number" id="sgoal" min="0" max="90" step="5" inputmode="numeric" aria-label="Savings goal percent">%</label></div><p class="s mute" id="savh" style="margin:0 0 10px"></p><div id="sav"></div><p class="s mute" style="margin:10px 0 0">Saved = salary plus other income, minus spend. Investments count as saved. The tick is your goal.</p></section>
   </div>
 
@@ -477,7 +515,9 @@ button.wide{width:100%}
       <div class="setg">
         <label>Monthly salary (₹) <input type="number" id="psal" min="0" step="1000" inputmode="numeric"></label>
         <label>Your surname as banks show it <input type="text" id="pself" placeholder="for spotting transfers between your own accounts" autocomplete="off"></label>
+
       </div>
+      <label class="chk"><input type="checkbox" id="precv"> Count money received from people as income <span class="s mute">(off: repayments from friends and family don't inflate your profit)</span></label>
       <p class="s mute" id="psaved" style="margin:6px 0 0"></p>
     </section>
     <section class="card" id="gmail">
