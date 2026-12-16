@@ -275,16 +275,27 @@ input[type=search]{width:100%;min-height:46px;border-radius:12px;font-size:16px;
 .cchip::after{content:"▾";font-size:11px;color:var(--mute);margin:0 10px 0 -6px;pointer-events:none}
 button.wide{width:100%}
 #foot{padding:4px 4px 0}
-.login{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg,#fff);padding:24px}
+.login{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:radial-gradient(1200px 600px at 50% -10%,var(--card2),var(--bg));padding:24px;overflow:auto}
 .login[hidden]{display:none}
-.lcard{max-width:360px;text-align:center}
-.lcard h1{margin:0 0 8px}
-.setg{display:grid;gap:10px}
-.setg label{display:grid;gap:4px;font-size:.9em}
-.setg input{padding:8px;font:inherit}
-.steps{padding-left:20px;margin:0 0 10px}
-.steps li{margin:4px 0}
-.code{white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;font-size:11px;padding:10px;border-radius:8px;background:rgba(127,127,127,.12)}
+.lcard{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px 24px;box-shadow:var(--shadow)}
+.lcard h1{font-size:28px;font-weight:700;margin:0 0 8px;line-height:1.15}
+.lcard .lead{color:var(--mute);margin:0 0 16px}
+.logo{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-size:30px;font-weight:700;background:var(--sky);color:#0a2540;margin-bottom:16px}
+.perks{list-style:none;padding:0;margin:0 0 22px;display:grid;gap:8px;font-size:15px}
+.perks li::before{content:"✓";color:var(--sky);font-weight:700;margin-right:10px}
+.ghb{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;font-size:17px;background:var(--ink)!important;color:var(--bg)!important;border-color:var(--ink)!important}
+.onb section{display:grid;gap:4px}
+.onb section[hidden]{display:none}
+.stepn{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:600;margin:0 0 8px}
+.onb .wide{margin-top:14px}
+.onb .lnk{display:block;margin:14px auto 0;font-size:14px}
+.onb [hidden]{display:none!important}
+.prog.on{display:block}
+.setg{display:grid;gap:12px}
+.setg label{display:grid;gap:6px;font-size:14px;color:var(--mute)}
+.setg input{min-height:46px;padding:0 12px;font:inherit;color:var(--ink)}
+.steps{padding-left:20px;margin:6px 0 10px;display:grid;gap:10px}
+.code{white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;font-size:11px;padding:10px;border-radius:8px;background:rgba(127,127,127,.12)}
 .yrrow{padding-bottom:6px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -294,10 +305,51 @@ button.wide{width:100%}
 <body>
 <div id="login" class="login" hidden>
   <div class="lcard">
+    <div class="logo" aria-hidden="true">₹</div>
     <h1>Expense filer</h1>
-    <p class="mute">Your spending, read from your bank and card alert emails. Each person signs in with GitHub and sees only their own data.</p>
-    <button class="p wide" id="gh">Sign in with GitHub</button>
+    <p class="lead">Your spending, sorted automatically from your bank and card alert emails.</p>
+    <ul class="perks">
+      <li>Every UPI, card and account alert becomes a transaction</li>
+      <li>Budgets, card dues and monthly trends</li>
+      <li>Your data is private to your account</li>
+    </ul>
+    <button class="p wide ghb" id="gh"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Continue with GitHub</span></button>
     <p class="s mute" id="lerr"></p>
+  </div>
+</div>
+<div id="onb" class="login" hidden>
+  <div class="lcard onb">
+    <p class="stepn" id="onbn">Step 1 of 3</p>
+    <section data-s="1">
+      <h1>Where do your bank alerts arrive?</h1>
+      <p class="lead">Enter the Gmail address that gets your bank and card alert emails.</p>
+      <form id="onbf1" class="setg">
+        <label>Gmail address <input type="email" id="oemail" required autocomplete="email" placeholder="you@gmail.com"></label>
+        <label>Monthly salary (₹) <input type="number" id="osal" min="0" step="1000" inputmode="numeric" placeholder="optional"></label>
+        <label>Surname as your bank shows it <input type="text" id="oself" autocomplete="family-name" placeholder="optional, spots transfers between your own accounts"></label>
+        <button class="p wide" type="submit">Next</button>
+      </form>
+      <p class="s loss" id="oerr"></p>
+    </section>
+    <section data-s="2" hidden>
+      <h1>Give it read access to that Gmail</h1>
+      <p class="lead">Google only lets your own account read your mail, so this runs as a small script inside <b id="oemail2"></b>. It reads bank alerts only and sends them to your dashboard every 30 minutes.</p>
+      <ol class="steps">
+        <li><button class="p" id="ocopy">Copy my script</button></li>
+        <li><a id="oopen" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Open Google Apps Script ↗</a>, paste over everything, then press save.</li>
+        <li>Choose <b>setup</b> next to Run, press <b>Run</b> and allow access. Google warns that the app is unverified because it is your own script: tap Advanced, then Go to project.</li>
+      </ol>
+      <details><summary class="s mute">Show the script</summary><pre id="oscript" class="code"></pre></details>
+      <button class="p wide" id="onext2">I've run it</button>
+      <button class="lnk" id="oback">Use a different Gmail</button>
+    </section>
+    <section data-s="3" hidden>
+      <h1 id="o3h">Waiting for your first emails…</h1>
+      <p class="lead" id="o3p">This page checks every few seconds. The first run sends this year's alerts, which can take a minute or two.</p>
+      <div class="prog on"><i id="o3bar"></i></div>
+      <button class="p wide" id="odone" hidden>Open my dashboard</button>
+    </section>
+    <button class="lnk" id="oskip">Skip for now</button>
   </div>
 </div>
 <header class="bar">
@@ -428,7 +480,7 @@ button.wide{width:100%}
         <li>Pick <b>setup</b> in the function list and press <b>Run</b>. Allow access when Google asks (it warns that the app is unverified because it is your own script: choose Advanced, then Go to project).</li>
         <li>That's it. It sends new alerts every 30 minutes, and the first run sends this year's alerts.</li>
       </ol>
-      <p><button id="mkscript">Make my script</button> <button id="cpscript" hidden>Copy script</button></p>
+      <p><button class="p" id="reonb">Set up or change Gmail</button> <button id="mkscript">Make my script</button> <button id="cpscript" hidden>Copy script</button></p>
       <pre id="script" class="code" hidden></pre>
     </section>
     <section class="card">

@@ -158,7 +158,7 @@ function fillAverages(){
   saveBudgets();render();$('bsaved').textContent=n?`Filled ${n} from your ${full}-month average`:'Nothing blank to fill';
 }
 /* ---------- rules, recurring, food, savings, change, dues, export ---------- */
-let rules={}, prefs={savingsGoal:30,salary:90000,selfName:''}, dues={items:[],at:0}, catCache=new Map();
+let rules={}, prefs={savingsGoal:30,salary:null,selfName:''}, dues={items:[],at:0}, catCache=new Map();
 const mkey=s=>String(s||'Unknown').replace(/[\s\d]+$/,'').replace(/\s+/g,' ').trim().toUpperCase()||'UNKNOWN';
 const rkey=k=>k.replace(/[^A-Z0-9]+/g,'_').slice(0,120)||'UNKNOWN';
 const baseCat=r=>{const ru=rules[rkey(mkey(r.mer))];if(ru&&ru.d===r.d)return ru.cat;if(r.cat==='Other')return categorise({d:r.d,mer:r.mer||'',vpa:r.vpa||''});return r.cat};
@@ -609,13 +609,13 @@ $('pself').addEventListener('input',e=>{prefs.selfName=e.target.value.trim().sli
 async function gmailState(){
   const {count}=await sb.from('inbox').select('id',{count:'exact',head:true});
   const {data}=await sb.from('inbox').select('received_at').order('received_at',{ascending:false}).limit(1);
-  $('gstate').textContent=count?`Connected. ${count} emails received, latest ${new Date(data[0].received_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}.`:'Not connected yet.';
+  $('gstate').textContent=(prefs.gmail?prefs.gmail+': ':'')+(count?`connected. ${count} emails received, latest ${new Date(data[0].received_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}.`:'not connected yet.');
 }
 $('mkscript').addEventListener('click',async()=>{
   $('mkscript').disabled=true;
   try{
     const {data:tok,error}=await sb.rpc('new_ingest_token');if(error)throw error;
-    $('script').textContent=appsScript({url:SUPABASE_URL,key:SUPABASE_KEY,token:tok});
+    $('script').textContent=appsScript({url:SUPABASE_URL,key:SUPABASE_KEY,token:tok,email:prefs.gmail||''});
     $('script').hidden=false;$('cpscript').hidden=false;$('mkscript').textContent='Make a new script';
   }catch(err){$('gstate').textContent='Could not make the script: '+(err.message||err.code)}
   finally{$('mkscript').disabled=false}
@@ -635,6 +635,62 @@ $('gh').addEventListener('click',async()=>{
   if(error)$('lerr').textContent=error.message;
 });
 
+
+/* ---------- onboarding: Gmail address, then the script, then wait for first emails ---------- */
+let onbTimer=null;
+function onbStep(n){
+  for(const sec of document.querySelectorAll('#onb section'))sec.hidden=+sec.dataset.s!==n;
+  $('onbn').textContent=`Step ${n} of 3`;$('oskip').hidden=n===3&&!$('odone').hidden;
+  clearInterval(onbTimer);if(n===3)onbWait();
+}
+function openOnb(){
+  $('oemail').value=prefs.gmail||'';$('osal').value=+prefs.salary>0?prefs.salary:'';$('oself').value=prefs.selfName||'';
+  $('onb').hidden=false;onbStep(1);setTimeout(()=>$('oemail').focus(),50);
+}
+function closeOnb(){clearInterval(onbTimer);$('onb').hidden=true}
+$('onbf1').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const email=$('oemail').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return;
+  prefs.gmail=email;const sal=Math.round(+$('osal').value||0);if(sal>0)prefs.salary=sal;
+  const sn=$('oself').value.trim();if(sn)prefs.selfName=sn.slice(0,40);
+  applyPrefs();render();
+  const btn=e.submitter;if(btn)btn.disabled=true;
+  try{
+    await db.doc('settings/prefs').set(prefs);
+    const {data:tok,error}=await sb.rpc('new_ingest_token');if(error)throw error;
+    $('oscript').textContent=appsScript({url:SUPABASE_URL,key:SUPABASE_KEY,token:tok,email});
+    $('script').textContent=$('oscript').textContent;
+    $('oemail2').textContent=email;
+    $('oopen').href='https://script.google.com/home/projects/create?authuser='+encodeURIComponent(email);
+    $('ocopy').textContent='Copy my script';
+    onbStep(2);
+  }catch(err){$('oerr').textContent='Could not save: '+(err.message||err.code)}
+  finally{if(btn)btn.disabled=false}
+});
+$('ocopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('oscript').textContent);$('ocopy').textContent='Copied ✓'}catch{$('ocopy').textContent='Open "Show the script" and copy it'}});
+$('onext2').addEventListener('click',()=>onbStep(3));
+$('oback').addEventListener('click',()=>onbStep(1));
+$('oskip').addEventListener('click',closeOnb);
+$('odone').addEventListener('click',()=>{closeOnb();location.hash='#home'});
+async function inboxCount(){const {count}=await sb.from('inbox').select('id',{count:'exact',head:true});return count||0}
+function onbWait(){
+  $('odone').hidden=true;$('o3h').textContent='Waiting for your first emails…';$('o3bar').style.width='8%';
+  const t0=Date.now();let last=-1,stable=0;
+  const tick=async()=>{
+    let n=0;try{n=await inboxCount()}catch{}
+    const mins=(Date.now()-t0)/60e3;
+    $('o3bar').style.width=Math.min(90,8+mins*30)+'%';
+    if(n>0){
+      $('o3h').textContent=`Received ${n} emails…`;
+      stable=n===last?stable+1:0;last=n;
+      if(stable>=2){clearInterval(onbTimer);$('o3p').textContent='Building your dashboard…';await sync();$('o3bar').style.width='100%';
+        $('o3h').textContent=`All set: ${allRows.length} transactions`;$('o3p').textContent='New alerts arrive every 30 minutes. Pull to refresh or press Sync any time.';$('odone').hidden=false;$('oskip').hidden=true}
+    }else if(mins>3){$('o3p').innerHTML='Nothing yet. In Apps Script, check that you chose <b>setup</b> and pressed Run, and that it finished without a red error. If it says the script is for another account, open it signed in to the right Gmail.'}
+  };
+  tick();onbTimer=setInterval(tick,6000);
+}
+$('reonb').addEventListener('click',openOnb);
+
 /* ---------- boot ---------- */
 try{const m=localStorage.getItem('ef-m');if(m!==null&&!isNaN(+m))sel=+m;const y=localStorage.getItem('ef-y');if(y&&!isNaN(+y))YEAR=+y}catch{}
 route();render();
@@ -648,6 +704,7 @@ async function start(user){
   syncMeta=(await loadDb())||{};
   if(+prefs.salary>0===false&&allRows.length)status('Set your monthly salary in More › Account.');
   gmailState().catch(()=>{});
+  if(!prefs.gmail){openOnb();return}
   if(!syncMeta.at||Date.now()-syncMeta.at>15*60e3)await sync();
   else syncDues();
 }

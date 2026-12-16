@@ -3,16 +3,21 @@
 // and sends them to the `ingest` function with their personal token.
 const ALERTS = 'from:(alerts@hdfcbank.bank.in OR alerts@hdfcbank.net OR nachautoemailer@hdfcbank.net OR alerts@axis.bank.in OR alerts@axisbank.com OR credit_cards@icici.bank.in OR credit_cards@icicibank.com OR customercare@icicibank.com OR hsbc@hsbc.bank.in OR hsbc@mail.hsbc.co.in OR alerts@mail.hsbc.co.in OR noreply-cardinfo@services.pluxee.in OR cc.statements@axis.bank.in OR cc.statements@axisbank.com OR creditcardstatement@mail.hsbc.bank.in OR creditcardstatement@mail.hsbc.co.in)';
 
-export function appsScript({ url, key, token }) {
+export function appsScript({ url, key, token, email }) {
   return `// Expense filer: sends your bank and card alert emails to your Expense filer account.
 // Keep this private: the TOKEN below lets anyone add emails to your account.
 const SUPABASE_URL = ${JSON.stringify(url)};
 const SUPABASE_KEY = ${JSON.stringify(key)};
 const TOKEN = ${JSON.stringify(token)};
 const QUERY = ${JSON.stringify(ALERTS)};
+const GMAIL = ${JSON.stringify(email || '')};
 
 // Run this once by hand. It schedules push() every 30 minutes and does a first run.
 function setup() {
+  const me = Session.getActiveUser().getEmail();
+  if (GMAIL && me && me.toLowerCase() !== GMAIL.toLowerCase()) {
+    throw new Error('This script is meant for ' + GMAIL + ' but is running as ' + me + '. Open script.google.com signed in to ' + GMAIL + ' and paste it there.');
+  }
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('push').timeBased().everyMinutes(30).create();
   PropertiesService.getScriptProperties().deleteAllProperties();
