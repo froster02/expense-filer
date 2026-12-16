@@ -629,6 +629,31 @@ $('backup').addEventListener('click',async()=>{
     $('bkst').textContent=`${out.length} documents saved`;
   }catch(err){$('bkst').textContent='Backup failed: '+(err.message||err.code)}
 });
+
+$('restore').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value='';if(!f||!db)return;
+  $('bkst').textContent='Reading…';
+  try{
+    const j=JSON.parse(await f.text());const list=Array.isArray(j.docs)?j.docs:[];
+    const ok=x=>x&&typeof x.path==='string'&&/^[A-Za-z0-9_-]+\/[^/]+$/.test(x.path)&&x.data&&typeof x.data==='object';
+    let added=0,docsN=0;
+    for(const x of list.filter(ok)){
+      const ref=db.doc(x.path),cur=await ref.get();
+      if(x.path.startsWith('months/')&&Array.isArray(x.data.rows)){
+        const have=cur.exists&&Array.isArray(cur.data().rows)?cur.data().rows:[];
+        const map=new Map(have.map(r=>[r.id,r]));let n=0;
+        for(const r of x.data.rows)if(r&&r.id&&!map.has(r.id)&&typeof r.a==='number'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date||'')){map.set(r.id,r);n++}
+        if(n){await ref.set({rows:[...map.values()].sort((a,b)=>a.ts-b.ts)});added+=n;docsN++}
+      }else if(x.path==='settings/prefs'&&cur.exists){
+        const merged={...x.data,...cur.data()};for(const k of Object.keys(cur.data()))if((cur.data()[k]==null||cur.data()[k]==='')&&x.data[k]!=null)merged[k]=x.data[k];
+        await ref.set(merged);docsN++;
+      }else if(!cur.exists){await ref.set(x.data);docsN++}
+      $('bkst').textContent=`Restoring… ${added} transactions added`;
+    }
+    $('bkst').textContent=`Done: ${added} transactions added, ${docsN} documents updated. Reloading…`;
+    setTimeout(()=>location.reload(),1200);
+  }catch(err){$('bkst').textContent='Could not restore that file: '+(err.message||err.code)}
+});
 $('signout').addEventListener('click',()=>sb.auth.signOut());
 $('gh').addEventListener('click',async()=>{
   const {error}=await sb.auth.signInWithOAuth({provider:'github',options:{redirectTo:location.origin+location.pathname}});

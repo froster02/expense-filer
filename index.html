@@ -297,6 +297,7 @@ button.wide{width:100%}
 .steps{padding-left:20px;margin:6px 0 10px;display:grid;gap:10px}
 .code{white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;font-size:11px;padding:10px;border-radius:8px;background:rgba(127,127,127,.12)}
 .yrrow{padding-bottom:6px}
+.filebtn span{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600;cursor:pointer}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -486,7 +487,8 @@ button.wide{width:100%}
     <section class="card">
       <h2>Backup</h2>
       <p class="s mute" style="margin:0 0 10px">Every change also keeps the previous version on the server. This downloads everything in your account as one file.</p>
-      <button id="backup">Download backup (JSON)</button> <span class="s mute" id="bkst"></span>
+      <button id="backup">Download backup (JSON)</button> <label class="filebtn"><input type="file" id="restore" accept=".json,application/json" hidden><span>Restore or import a backup</span></label> <span class="s mute" id="bkst"></span>
+      <p class="s mute" style="margin:10px 0 0">Restoring only adds: it never removes or overwrites a transaction, budget or edit you already have.</p>
     </section>
     <footer id="foot" class="s mute">All amounts in INR. Salary assumed <span class="salv">₹90,000</span> a month. Data comes from bank and card alert emails your Gmail script sends here; anything a bank did not email about is not here.</footer>
   </div>
