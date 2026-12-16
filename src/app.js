@@ -318,17 +318,19 @@ const BANKS=['ICICI','HSBC','AXIS','HDFC','SBI','KOTAK'];
 let paidMap=new Map();
 function matchPayments(){
   paidMap=new Map();
-  const items=[...(dues.items||[])].filter(x=>x.stmt).sort((a,b)=>(a.due||a.stmt)<(b.due||b.stmt)?-1:1);
+  const items=[...(dues.items||[])].filter(x=>x.stmt).sort((a,b)=>(!a.due)-(!b.due)||((a.due||a.stmt)<(b.due||b.stmt)?-1:1));
   const pays=allRows.filter(r=>r.d==='D'&&catOf(r)==='Card bill payment').sort((a,b)=>a.date<b.date?-1:1);
   const used=new Set();
   for(const x of items){
     const bank=(BANKS.find(b=>new RegExp('\\b'+b+'\\b','i').test(x.k||x.name))||'').toUpperCase();
-    const end=x.due?new Date(new Date(x.due+'T12:00:00').getTime()+5*864e5).toISOString().slice(0,10):'9999';
+    const end=new Date(new Date((x.due||x.stmt)+'T12:00:00').getTime()+(x.due?5:25)*864e5).toISOString().slice(0,10);
     const cand=pays.filter(r=>!used.has(r.id)&&r.date>=x.stmt&&r.date<=end);
-    const txt=r=>`${r.mer||''} ${r.vpa||''}`.toUpperCase();
+    const txt=r=>`${r.mer||''} ${String(r.vpa||'').split('@')[0]}`.toUpperCase(); // the @bank part of a UPI id is the payee's PSP, not the card
     let hit=cand.filter(r=>bank&&txt(r).includes(bank));
     if(!hit.length)hit=cand.filter(r=>!BANKS.some(b=>txt(r).includes(b)));
     if(!hit.length)continue;
+    const known=x.total!=null&&!isNaN(x.total);
+    if(!known){hit=hit.filter(r=>r.a>=500);if(!hit.length)continue;hit=[hit.reduce((m,r)=>r.a>m.a?r:m)]} // no amount on the statement: take the biggest payment
     const sum=hit.reduce((a,r)=>a+r.a,0);
     const sure=x.total!=null&&!isNaN(x.total)?sum>=x.total-1:bank&&hit.some(r=>txt(r).includes(bank));
     hit.forEach(r=>used.add(r.id));
