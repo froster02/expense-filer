@@ -400,7 +400,7 @@ function monthChart(mc){
   }
   s+=`<line class="sal" x1="${L}" x2="${W-R}" y1="${y(SAL)}" y2="${y(SAL)}"/></svg>`;
   $('mchart').innerHTML=s;
-  $('mlegend').innerHTML='<span><svg width="18" height="10" style="vertical-align:middle;margin-right:6px"><line class="sal" x1="0" x2="18" y1="5" y2="5"/></svg>Salary ₹90k</span>'+keys.filter(k=>mon.some(m=>m.g[k])).map(k=>`<span><i class="sw" style="background:${col(k===REST?'':k)}"></i>${esc(k)}</span>`).join('');
+  $('mlegend').innerHTML='<span><svg width="18" height="10" style="vertical-align:middle;margin-right:6px"><line class="sal" x1="0" x2="18" y1="5" y2="5"/></svg>Salary ₹'+Math.round(SAL/1000)+'k</span>'+keys.filter(k=>mon.some(m=>m.g[k])).map(k=>`<span><i class="sw" style="background:${col(k===REST?'':k)}"></i>${esc(k)}</span>`).join('');
 }
 
 function donut(st,prev,label,pm){
