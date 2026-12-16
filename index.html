@@ -390,6 +390,35 @@ details.more-d .facts{margin-top:4px;border-top:0;padding-top:0}
 .sect{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:600;margin:10px 4px -4px}
 #acct .who{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;margin-bottom:16px}
 #acct .who .avatar{width:48px;height:48px}
+#acct .who>div,.muser>div{display:grid;min-width:0}
+#acct .who .s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- salary editor, carry over ---------- */
+.salbox{margin-bottom:12px}
+.salview{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card2);border-radius:14px;padding:12px 14px}
+.salview[hidden],.saled[hidden]{display:none}
+.salview>div{display:grid}
+.salview b{font-size:22px;font-variant-numeric:tabular-nums;line-height:1.2}
+.saled{display:grid;gap:10px;background:var(--card2);border-radius:14px;padding:14px;border:1px solid var(--sky)}
+.sall{font-size:14px;color:var(--mute)}
+.saled input{min-height:50px;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;background:var(--card)}
+.saled .seg{flex-wrap:wrap}
+.saled .note{background:var(--card);display:grid;gap:6px}
+.saled .sp{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.saled .sp b{color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.rollb{min-height:28px;min-width:28px;padding:0;margin-left:6px;border-radius:50%;font-size:15px;line-height:1;vertical-align:middle;color:var(--mute);background:transparent}
+.rollb[aria-pressed=true]{color:var(--good);border-color:var(--good);background:color-mix(in oklab,var(--good) 14%,transparent)}
+.carry{display:block;color:var(--good);font-weight:600;font-size:12px}
+.bl .carry{display:inline;font-size:12px}
+.hc{position:relative}.cdot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--good)}
+.rollnote{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--good);border-radius:14px;padding:12px 14px}
+.rollnote[hidden]{display:none}
+.rollnote>div{display:grid;gap:2px}
+.rico{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklab,var(--good) 18%,transparent);color:var(--good);font-size:18px;font-weight:700}
+.rollnote .x{min-height:36px;width:36px;padding:0;border-radius:50%;background:transparent;border:0;color:var(--mute)}
+.toast{position:fixed;z-index:80;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:calc(100vw - 32px)}
+.toast[hidden]{display:none}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -470,6 +499,7 @@ details.more-d .facts{margin-top:4px;border-top:0;padding-top:0}
 <main class="w">
   <!-- HOME -->
   <div class="view" data-view="home">
+    <div class="rollnote" id="rollnote" role="status" hidden></div>
     <div class="alerts" id="alerts" hidden></div>
     <section class="card bw" id="bhome"></section>
     <section class="card hero">
@@ -487,7 +517,8 @@ details.more-d .facts{margin-top:4px;border-top:0;padding-top:0}
   <div class="view" data-view="budget">
     <section class="card" id="budget">
       <div class="ch"><h2 id="bh">Budget</h2><span class="s mute" id="bsaved"></span></div>
-      <div class="bact"><span class="seg" id="bscope" hidden></span><button id="bfill">Fill blanks from my averages</button></div>
+      <div class="bact"><span class="seg" id="bscope" hidden></span><button id="bfill">Fill blanks from my averages</button><label class="tog"><input type="checkbox" id="broll"><span>↻ Carry over unused</span></label></div>
+      <p class="s mute" id="brollh" hidden style="margin:-6px 0 12px">What you don't spend in a category moves into next month, up to one extra month's limit (Travel and Shopping have no cap). Overspending is not taken off next month. Starts again each January. Turn it off for a category with its ↻ button.</p>
       <div class="kpis" id="bsum"></div>
       <div class="blist" id="brows"></div>
       <p class="s mute" style="margin:12px 0 0">Use − and + to move a limit by ₹500. The tick on a bar is where you should be by today.</p>
@@ -548,8 +579,17 @@ details.more-d .facts{margin-top:4px;border-top:0;padding-top:0}
       <p class="mlabel">Appearance</p>
       <div class="themepick" style="margin-bottom:18px"></div>
       <p class="mlabel">Your details</p>
+      <div class="salbox">
+        <div class="salview" id="salview"><div><span class="s mute">Monthly salary</span><b id="salamt">₹90,000</b><span class="s mute" id="salnote"></span></div><button id="saledit">Edit</button></div>
+        <div class="saled" id="saled" hidden>
+          <label class="sall" for="psal">Monthly salary (₹)</label>
+          <input type="number" id="psal" min="0" step="1000" inputmode="numeric" placeholder="e.g. 120000" autocomplete="off">
+          <div class="seg" id="salscope"></div>
+          <div class="note" id="salprev" aria-live="polite"></div>
+          <div class="mrow"><button type="button" id="salcancel">Cancel</button><button type="button" class="p" id="salsave">Save</button></div>
+        </div>
+      </div>
       <div class="setg">
-        <label>Monthly salary (₹) <input type="number" id="psal" min="0" step="1000" inputmode="numeric"></label>
         <label>Your surname as banks show it <input type="text" id="pself" placeholder="for spotting transfers between your own accounts" autocomplete="off"></label>
       </div>
       <label class="chk"><input type="checkbox" id="precv"> Count money received from people as income <span class="s mute">(off: repayments from friends and family don't inflate your profit)</span></label>
@@ -584,6 +624,7 @@ details.more-d .facts{margin-top:4px;border-top:0;padding-top:0}
   <a href="#more" data-t="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>More</span></a>
 </nav>
 <div id="tip" role="tooltip" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="mscrim" id="mscrim" hidden></div>
 <div class="menu" id="acctm" role="dialog" aria-label="Account and appearance" hidden>
   <div class="muser"><span class="avatar" id="mav"></span><div><b id="mname">Signed in</b><span class="s mute" id="mvia">GitHub account</span></div></div>

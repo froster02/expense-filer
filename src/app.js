@@ -92,7 +92,7 @@ function istDate(iso){const d=new Date(new Date(iso).getTime()+5.5*3600e3);retur
 const catOf=r=>{if(marks[r.id]&&marks[r.id].cat)return marks[r.id].cat;let c=catCache.get(r.id);if(c===undefined){c=baseCat(r);catCache.set(r.id,c)}return c};
 const isFiled=r=>!!(marks[r.id]&&marks[r.id].filed);
 const counted=r=>r.d==='D'&&!EXCL.has(catOf(r))&&catOf(r)!==INV;
-function stats(list,months){
+function stats(list,salAmt){
   let spent=0,inv=0,inc=0,recv=0,cr=0,db_=0,unf=0;const cat={},flowD={},flowC={};
   for(const r of list){
     const c=catOf(r);
@@ -100,8 +100,8 @@ function stats(list,months){
     else{cr+=r.a;flowC[c]=(flowC[c]||0)+r.a;if(c==='Received from people'&&!prefs.countReceived)recv+=r.a;else if(!EXCL.has(c)&&c!=='Salary')inc+=r.a}
     if(!isFiled(r)&&!EXCL.has(c))unf++;
   }
-  const income=SAL*months+inc;
-  return {spent,inv,inc,recv,income,net:income-spent,left:income-spent-inv,cr,db:db_,cat,flowD,flowC,unf,pct:spent/(SAL*months)*100};
+  const income=salAmt+inc;
+  return {spent,inv,inc,recv,income,net:income-spent,left:income-spent-inv,cr,db:db_,cat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
 }
 const inMonth=(r,m)=>m===0||+r.date.slice(5,7)===m;
 const monthsCovered=()=>{const now=new Date();return now.getFullYear()===YEAR?now.getMonth()+1:12};
@@ -113,18 +113,37 @@ let bud={cats:{},months:{}}, bscope='all', bTimer=null;
 const ymKey=m=>`${YEAR}-${String(m).padStart(2,'0')}`;
 const hasOv=(c,m)=>{const o=bud.months[ymKey(m)];return !!o&&Object.prototype.hasOwnProperty.call(o,c)};
 const eff=(c,m)=>hasOv(c,m)?+bud.months[ymKey(m)][c]||0:(+bud.cats[c]||0);
-function saveBudgets(){clearTimeout(bTimer);bTimer=setTimeout(async()=>{if(!db)return;try{await db.doc('budgets/default').set({cats:bud.cats,months:bud.months,at:Date.now()});$('bsaved').textContent='Saved'}catch(err){$('bsaved').textContent='Could not save: '+(err.code||err.message)}},400)}
+/* Carry over: what a category leaves unspent in a finished month is added to the next month.
+   Only unused money moves (an overspend is not taken off next month). A category can carry at most
+   one extra month of its limit, except Travel and Shopping, which save up for big buys. It starts
+   again every January, and from the month before carry over was switched on. */
+const UNCAPPED=new Set(['Travel','Shopping']);
+const rollOn=c=>!!(bud.roll&&bud.roll.on&&!(bud.roll.off||{})[c]);
+function carryIn(c,m){
+  if(!rollOn(c)||m<2)return 0;
+  const since=bud.roll.since||nowYm(), sy=+since.slice(0,4), start=sy<YEAR?1:sy>YEAR?13:+since.slice(5,7);
+  let carry=0;
+  for(let k=start;k<m;k++){
+    const B=eff(c,k);if(!B){carry=0;continue}
+    const left=Math.max(0,B+carry-(mtot[ymOf(YEAR,k)+'|'+c]||0)), next=eff(c,k+1);
+    carry=UNCAPPED.has(c)?left:Math.min(left,next);
+  }
+  return carry;
+}
+const avl=(c,m)=>{const B=eff(c,m);return B?B+carryIn(c,m):0};
+function saveBudgets(){clearTimeout(bTimer);bTimer=setTimeout(async()=>{if(!db)return;try{await db.doc('budgets/default').set({cats:bud.cats,months:bud.months,roll:bud.roll||null,at:Date.now()});$('bsaved').textContent='Saved'}catch(err){$('bsaved').textContent='Could not save: '+(err.code||err.message)}},400)}
 function budget(st,mc){
   const months=sel===0?mc:1, now=new Date(), isCurYr=now.getFullYear()===YEAR;
   const dim=sel?new Date(YEAR,sel,0).getDate():0;
   const pace=sel===0?(isCurYr?daysIn()/365*12/mc:1):(isCurYr&&now.getMonth()+1===sel?now.getDate()/dim:1);
   const label=sel===0?`Jan to ${MN[mc-1]}`:`${MN[sel-1]} ${YEAR}`;
   $('bh').textContent='Budget, '+label;
+  $('broll').checked=!!(bud.roll&&bud.roll.on);$('brollh').hidden=!$('broll').checked;
   $('bscope').hidden=!sel;
   if(sel)$('bscope').innerHTML=`<span class="s mute">Edits apply to</span><button data-s="all" aria-pressed="${bscope==='all'}">Every month</button><button data-s="month" aria-pressed="${bscope==='month'}">Only ${MN[sel-1]}</button>`;
   let tb=0,ts=0,over=0;
   const FM=sel?bmodel(sel):null;
-  const rowsB=SPEND.map(c=>{const b=sel?eff(c,sel):(+bud.cats[c]||0);let B=0;if(sel)B=b;else for(let m=1;m<=mc;m++)B+=eff(c,m);
+  const rowsB=SPEND.map(c=>{const b=sel?eff(c,sel):(+bud.cats[c]||0),ci=sel&&b?carryIn(c,sel):0;let B=0;if(sel)B=b+ci;else for(let m=1;m<=mc;m++)B+=eff(c,m);
     const s=st.cat[c]||0, ov=sel&&hasOv(c,sel);let k,t;
     if(!B){k=s?'none':'idle';t=s?'No budget set':''}
     else if(s>B){k='over';t='✕ Over by '+inr(s-B);over++}
@@ -135,7 +154,7 @@ function budget(st,mc){
     const fm=FM&&FM.cats.find(x=>x.c===c);let fc='';
     if(fm&&FM.cur){if(B&&fm.k==='risk'){k='warn';t=fm.cross?`▲ Crosses on ${fm.cross} ${MN[sel-1]}`:'▲ Heading over'}fc=`forecast ${inr(fm.proj)}`}
     else if(fm&&!B&&fm.u)fc=`usual ${inr(fm.u)}`;
-    return {c,b,B,s,k,t,ov,p:B?s/B:0,fc}});
+    return {c,b,B,ci,s,k,t,ov,p:B?s/B:0,fc}});
   const rank={over:0,warn:1,ok:2,none:3,idle:4};
   rowsB.sort((a,b)=>rank[a.k]-rank[b.k]||b.p-a.p||b.s-a.s);
   const left=tb-ts, daysLeft=sel&&pace<1?dim-now.getDate()+1:0;
@@ -144,10 +163,10 @@ function budget(st,mc){
     ['Unbudgeted spend',inr(rowsB.filter(r=>!r.B).reduce((a,r)=>a+r.s,0)),'']];
   $('bsum').innerHTML=sum.map(([l,v,c])=>`<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c==='gain'||c==='loss'?c:''}">${esc(v)}</div>${c&&c!=='gain'&&c!=='loss'?`<span class="delta mute">${esc(c)}</span>`:''}</div>`).join('');
   $('brows').innerHTML=rowsB.map(r=>`<div class="brow ${r.k}">
-    <span class="nm"><i class="sw" style="background:${col(r.c)}"></i><span>${esc(r.c)}${r.ov?`<small class="ovt">Only ${MN[sel-1]} · usual ${inr(+bud.cats[r.c]||0)} <button class="lnk" data-reset="${esc(r.c)}">Reset</button></small>`:''}</span></span>
+    <span class="nm"><i class="sw" style="background:${col(r.c)}"></i><span>${esc(r.c)}${bud.roll&&bud.roll.on&&r.b?`<button class="rollb" data-roll="${esc(r.c)}" aria-pressed="${rollOn(r.c)}" aria-label="Carry over unused ${esc(r.c)} budget" title="${rollOn(r.c)?'Carrying unused budget to next month. Tap to stop.':'Not carrying over. Tap to carry unused budget to next month.'}">↻</button>`:''}${r.ci?`<small class="carry">↻ +${inr(r.ci)} from ${MN[sel-2]}</small>`:''}${r.ov?`<small class="ovt">Only ${MN[sel-1]} · usual ${inr(+bud.cats[r.c]||0)} <button class="lnk" data-reset="${esc(r.c)}">Reset</button></small>`:''}</span></span>
     <span class="step"><button data-step="-500" data-c="${esc(r.c)}" aria-label="Lower ${esc(r.c)} budget by 500">−</button><input type="number" inputmode="numeric" min="0" step="500" data-c="${esc(r.c)}" value="${r.b||''}" placeholder="₹ /month" aria-label="Monthly budget for ${esc(r.c)}"><button data-step="500" data-c="${esc(r.c)}" aria-label="Raise ${esc(r.c)} budget by 500">+</button></span>
     <div class="bt" data-tip="${tip(`${r.c}\nSpent ${inr(r.s)}${r.B?` of ${inr(r.B)} (${Math.round(r.p*100)}%)`:''}${r.B&&pace<1?`\nBy today you'd expect ${inr(r.B*pace)}`:''}`)}"><span class="t"><span class="f" style="width:${r.B?Math.min(100,r.p*100):0}%"></span>${r.B&&pace<1?`<span class="pace" style="left:${pace*100}%"></span>`:''}</span>
-      <small class="mute">${inr(r.s)}${r.B?` of ${inr(r.B)} · ${Math.round(r.p*100)}%`:' spent'}${r.fc?` · ${esc(r.fc)}`:''}</small></div>
+      <small class="mute">${inr(r.s)}${r.B?` of ${inr(r.B)}${r.ci?` (${inr(r.b)} + ${inr(r.ci)} carried)`:''} · ${Math.round(r.p*100)}%`:' spent'}${r.fc?` · ${esc(r.fc)}`:''}</small></div>
     <span class="st">${esc(r.t)}</span></div>`).join('');
   const bl=rowsB.filter(r=>r.B).slice(0,5);
   $('bdot').hidden=!rowsB.some(r=>r.k==='over'||r.k==='warn');
@@ -164,17 +183,17 @@ const LUMPY=new Set(['Rent & home','Bills & utilities','Subscriptions','Travel',
 function bmodel(m){
   const now=new Date(), cur=now.getFullYear()===YEAR&&now.getMonth()+1===m;
   const dim=new Date(YEAR,m,0).getDate(), day=cur?now.getDate():dim, left=dim-day;
-  const st=stats(rows.filter(r=>inMonth(r,m)),1);
+  const st=stats(rows.filter(r=>inMonth(r,m)),salOf(m));
   const w=day>=10?.65:day>=5?.4:.2;
   const cats=SPEND.map(c=>{
-    const B=eff(c,m), s=st.cat[c]||0, u=usual(c,m), lumpy=LUMPY.has(c), rate=lumpy?0:w*(s/day)+(1-w)*(u/dim), proj=s+rate*left; // one-off categories are not projected
+    const L=eff(c,m), ci=L?carryIn(c,m):0, B=L+ci, s=st.cat[c]||0, u=usual(c,m), lumpy=LUMPY.has(c), rate=lumpy?0:w*(s/day)+(1-w)*(u/dim), proj=s+rate*left; // one-off categories are not projected
     let cross=null;if(B&&s<B&&rate>0&&left>0){const d=day+Math.ceil((B-s)/rate);if(d<=dim)cross=d}
     let k='idle';if(B){k=s>B?'over':proj>B*1.02?'risk':s>=B*.8?'warn':'ok'}else if(s)k='none';
-    return {c,B,s,u,proj,cross,k,p:B?s/B:0}});
+    return {c,B,ci,s,u,proj,cross,k,p:B?s/B:0}});
   const bc=cats.filter(x=>x.B), tb=bc.reduce((a,x)=>a+x.B,0), ts=bc.reduce((a,x)=>a+x.s,0), tp=bc.reduce((a,x)=>a+Math.max(x.s,x.proj),0);
   const rank={over:0,risk:1,warn:2,ok:3,none:4,idle:5};
   bc.sort((a,b)=>rank[a.k]-rank[b.k]||(a.cross||99)-(b.cross||99)||b.p-a.p);
-  return {m,cur,dim,day,left,st,cats,bc,tb,ts,tp,unb:cats.filter(x=>!x.B).reduce((a,x)=>a+x.s,0)};
+  return {m,cur,dim,day,left,st,cats,bc,tb,ts,tp,tc:bc.reduce((a,x)=>a+x.ci,0),unb:cats.filter(x=>!x.B).reduce((a,x)=>a+x.s,0)};
 }
 const kTxt=(x,M)=>x.k==='over'?`✕ Over by ${inr(x.s-x.B)}`:x.k==='risk'?(x.cross?`▲ Crosses on ${x.cross} ${MN[M.m-1]}`:`▲ Heading for ${inr(x.proj)}`):x.k==='warn'?`▲ ${Math.round(x.p*100)}% used`:x.k==='ok'?'✓ On track':x.k==='none'?'No budget':'';
 function ring(p,pace,cls){const r=42,C=2*Math.PI*r,f=Math.min(1,p);return `<svg viewBox="0 0 100 100" class="ring ${cls}" aria-hidden="true"><circle cx="50" cy="50" r="${r}" class="rt"/><circle cx="50" cy="50" r="${r}" class="rf" stroke-dasharray="${C*f} ${C}" transform="rotate(-90 50 50)"/>${pace!=null&&pace<1?`<line x1="50" y1="2" x2="50" y2="15" class="rp" transform="rotate(${pace*360} 50 50)"/>`:''}</svg>`}
@@ -199,10 +218,10 @@ function bhome(){
     ['Next card due',nd?nd.name.replace(/ card.*$/i,''):'None',nd?(nd.n?`in ${nd.n} day${nd.n>1?'s':''}`:'today')+(nd.total!=null&&!isNaN(nd.total)?' · '+inr(nd.total):''):'nothing due soon',nd&&nd.n<=3?'loss':''],
   ];
   $('bhome').innerHTML=`<div class="bhead"><div class="ringw">${ring(M.ts/M.tb,pace,cls)}<div class="rc"><b>${Math.round(M.ts/M.tb*100)}%</b><span>used</span></div></div>
-    <div><div class="eyebrow">Budget · ${esc(lbl)}</div><div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over'}</span></div><div class="mute s">${inr(M.ts)} of ${inr(M.tb)} spent${M.cur?` · ${M.left} day${M.left===1?'':'s'} to go`:''}</div>
+    <div><div class="eyebrow">Budget · ${esc(lbl)}</div><div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over'}</span></div><div class="mute s">${inr(M.ts)} of ${inr(M.tb)} spent${M.tc?` · incl. ${inr(M.tc)} carried from ${MN[m-2]}`:''}${M.cur?` · ${M.left} day${M.left===1?'':'s'} to go`:''}</div>
     <div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:M.cur?`On track to finish ${inr(M.tb-M.tp)} under`:'Finished within budget'}</div></div></div>
     <div class="tiles">${tiles.map(([l,v,s,c])=>`<div class="tile"><span class="l">${esc(l)}</span><b class="${c}">${esc(v)}</b><span class="s mute">${esc(s)}</span></div>`).join('')}</div>
-    <div class="blite">${M.bc.slice(0,4).map(x=>`<div class="bl ${x.k}"><div class="hl"><span><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="n">${inr(x.s)} <span class="mute">/ ${inr(x.B)}</span></span></div><span class="t"><span class="f" style="width:${Math.min(100,x.p*100)}%"></span>${pace!=null?`<span class="pace" style="left:${pace*100}%"></span>`:''}${M.cur&&x.proj>x.s&&x.B?`<span class="pj" style="left:${Math.min(100,x.p*100)}%;width:${Math.max(0,Math.min(100,x.proj/x.B*100)-Math.min(100,x.p*100))}%"></span>`:''}</span><small class="st">${esc(kTxt(x,M))}${M.cur&&x.k!=='over'?` · forecast ${inr(x.proj)}`:''}</small></div>`).join('')}
+    <div class="blite">${M.bc.slice(0,4).map(x=>`<div class="bl ${x.k}"><div class="hl"><span><i class="sw" style="background:${col(x.c)}"></i>${esc(x.c)}</span><span class="n">${inr(x.s)} <span class="mute">/ ${inr(x.B)}</span>${x.ci?` <small class="carry">↻ +${inr(x.ci)}</small>`:''}</span></div><span class="t"><span class="f" style="width:${Math.min(100,x.p*100)}%"></span>${pace!=null?`<span class="pace" style="left:${pace*100}%"></span>`:''}${M.cur&&x.proj>x.s&&x.B?`<span class="pj" style="left:${Math.min(100,x.p*100)}%;width:${Math.max(0,Math.min(100,x.proj/x.B*100)-Math.min(100,x.p*100))}%"></span>`:''}</span><small class="st">${esc(kTxt(x,M))}${M.cur&&x.k!=='over'?` · forecast ${inr(x.proj)}`:''}</small></div>`).join('')}
     ${M.bc.length>4?`<a class="go" href="#budget">All ${M.bc.length} budgets ›</a>`:''}${M.unb?`<p class="s mute" style="margin:8px 0 0">${inr(M.unb)} spent in categories with no budget. <a class="go" href="#budget">Add limits ›</a></p>`:''}</div>`;
 }
 function bhistory(mc){
@@ -211,8 +230,8 @@ function bhistory(mc){
   const cs=SPEND.filter(c=>ms.some(m=>eff(c,m)));
   if(!cs.length){el.innerHTML='<p class="mute">Set budgets to see how each month went.</p>';$('bhisth').textContent='';return}
   let over=0,cells=0;
-  const rowsH=cs.map(c=>{let n=0,k=0;const td=ms.map((m,j)=>{const o=j<ms.length-4?' old':'',B=eff(c,m),s=mtot[ymOf(YEAR,m)+'|'+c]||0;if(!B)return `<td class="hc${o}">–</td>`;k++;cells++;const p=s/B;if(p>1){n++;over++}
-      return `<td class="hc${o} ${p>1?'over':p>.9?'warn':'ok'}" data-tip="${tip(`${c} · ${MN[m-1]}\n${inr(s)} of ${inr(B)} (${Math.round(p*100)}%)`)}">${Math.round(p*100)}%</td>`}).join('');
+  const rowsH=cs.map(c=>{let n=0,k=0;const td=ms.map((m,j)=>{const o=j<ms.length-4?' old':'',ci=eff(c,m)?carryIn(c,m):0,B=eff(c,m)+ci,s=mtot[ymOf(YEAR,m)+'|'+c]||0;if(!B)return `<td class="hc${o}">–</td>`;k++;cells++;const p=s/B;if(p>1){n++;over++}
+      return `<td class="hc${o} ${p>1?'over':p>.9?'warn':'ok'}" data-tip="${tip(`${c} · ${MN[m-1]}\n${inr(s)} of ${inr(B)} (${Math.round(p*100)}%)${ci?`\nincl. ${inr(ci)} carried in`:''}`)}">${Math.round(p*100)}%${ci?'<i class="cdot"></i>':''}</td>`}).join('');
     const u=usual(c,mc+1>12?12:mc+1), sug=Math.ceil(u/500)*500;
     return `<tr><th><i class="sw" style="background:${col(c)}"></i>${esc(c)}<small class="mute">${n?`over in ${n} of ${k}`:'never over'}${sug&&Math.abs(sug-(+bud.cats[c]||0))>=500?` · usual ${inr(u)}`:''}</small></th>${td}</tr>`}).join('');
   $('bhisth').innerHTML=`Over budget in <b class="${over?'loss':'gain'}">${over} of ${cells}</b> category-months`;
@@ -283,7 +302,7 @@ function food(mc){
 
 function savings(mc){
   const goal=+prefs.savingsGoal||0;if(document.activeElement!==$('sgoal'))$('sgoal').value=goal;
-  const ms=MN.slice(0,mc).map((n,i)=>{const s=stats(rows.filter(r=>inMonth(r,i+1)),1);return {n,i:i+1,rate:s.income?s.net/s.income*100:0,net:s.net,inv:s.inv,income:s.income}});
+  const ms=MN.slice(0,mc).map((n,i)=>{const s=stats(rows.filter(r=>inMonth(r,i+1)),salOf(i+1));return {n,i:i+1,rate:s.income?s.net/s.income*100:0,net:s.net,inv:s.inv,income:s.income}});
   const lo=Math.min(0,...ms.map(m=>m.rate)), hi=Math.max(100,goal,...ms.map(m=>m.rate)), span=hi-lo, z=-lo/span*100;
   const hit=ms.filter(m=>m.rate>=goal).length, avg=ms.reduce((a,m)=>a+m.rate,0)/ms.length;
   $('savh').innerHTML=`Average <b>${Math.round(avg)}%</b> saved · goal met in <b>${hit} of ${ms.length}</b> months`;
@@ -292,7 +311,7 @@ function savings(mc){
 
 function change(mc){
   const now=new Date();let t=sel||(now.getFullYear()===YEAR?now.getMonth():mc);if(t<2){$('chg').innerHTML='<p class="mute">Pick a month from February on to compare it with the month before.</p>';$('chgh').textContent='Change vs last month';return}
-  const a=stats(rows.filter(r=>inMonth(r,t)),1),b=stats(rows.filter(r=>inMonth(r,t-1)),1);
+  const a=stats(rows.filter(r=>inMonth(r,t)),salOf(t)),b=stats(rows.filter(r=>inMonth(r,t-1)),salOf(t-1));
   $('chgh').textContent=`${MN[t-1]} vs ${MN[t-2]}`+(sel?'':' (last full month)');
   const cs=[...new Set([...Object.keys(a.cat),...Object.keys(b.cat)])].map(c=>({c,d:(a.cat[c]||0)-(b.cat[c]||0),cur:a.cat[c]||0,prev:b.cat[c]||0})).filter(x=>x.d).sort((x,y)=>Math.abs(y.d)-Math.abs(x.d)).slice(0,5);
   const mx=Math.max(1,...cs.map(x=>Math.abs(x.d))), td=a.spent-b.spent;
@@ -351,8 +370,8 @@ function renderDues(){
 
 function alerts(){
   const now=new Date();if(now.getFullYear()!==YEAR){$('alerts').hidden=true;return}
-  const m=now.getMonth()+1,st=stats(rows.filter(r=>inMonth(r,m)),1),out=[];
-  for(const c of SPEND){const b=eff(c,m),s=st.cat[c]||0;if(b&&s>=b*.8)out.push(s>b?`<span class="al over">✕ ${esc(c)} over by ${inr(s-b)}</span>`:`<span class="al warn">▲ ${esc(c)} at ${Math.round(s/b*100)}%</span>`)}
+  const m=now.getMonth()+1,st=stats(rows.filter(r=>inMonth(r,m)),salOf(m)),out=[];
+  for(const c of SPEND){const b=avl(c,m),s=st.cat[c]||0;if(b&&s>=b*.8)out.push(s>b?`<span class="al over">✕ ${esc(c)} over by ${inr(s-b)}</span>`:`<span class="al warn">▲ ${esc(c)} at ${Math.round(s/b*100)}%</span>`)}
   const today=`${now.getFullYear()}-${pad(m)}-${pad(now.getDate())}`;
   for(const x of dues.items||[]){if(!x.due||paidMap.has(x.k))continue;const n=Math.round((new Date(x.due+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n>=0&&n<=5)out.push(`<span class="al warn">▲ ${esc(x.name)} due ${n?`in ${n} day${n>1?'s':''}`:'today'}${x.total!=null?' · '+inr(x.total):''}</span>`)}
   $('alerts').hidden=!out.length;$('alerts').innerHTML=`<b>Heads up for ${MN[m-1]}</b>`+out.join('');
@@ -394,14 +413,15 @@ function daysIn(){
 }
 
 function render(){
+  SAL=salOf(curMonth());for(const el of document.querySelectorAll('.salv'))el.textContent=inr(SAL);salView();
   catCache.clear();buildMonthTotals();matchPayments();
   const mc=monthsCovered();
   const order=assignColors();
   requestAnimationFrame(()=>{const b=$('months').querySelector('[aria-pressed=true]');if(b)b.scrollIntoView({block:'nearest',inline:'center'})});
   $('months').innerHTML=['Year',...MN].map((n,i)=>`<button data-m="${i}" aria-pressed="${i===sel}" ${i>mc?'disabled':''}>${n}</button>`).join('');
   const list=rows.filter(r=>inMonth(r,sel));
-  const months=sel===0?mc:1, st=stats(list,months);
-  const prev=sel>1?stats(rows.filter(r=>inMonth(r,sel-1)),1):null;
+  const st=stats(list,sel===0?salSum(mc):salOf(sel));
+  const prev=sel>1?stats(rows.filter(r=>inMonth(r,sel-1)),salOf(sel-1)):null;
   const pm=sel>1?MN[sel-2]:'';
   const label=sel===0?`Jan to ${MN[mc-1]} ${YEAR}`:`${MN[sel-1]} ${YEAR}`;
   const pl=st.net>=0;
@@ -413,7 +433,7 @@ function render(){
   const m=s=>`<span class="delta mute">${esc(s)}</span>`;
   const k=[
     ['Spent',inr(st.spent),'',dl(st.spent,prev&&prev.spent,true)||m(sel===0?`${inr(st.spent/mc)} a month on average`:'')],
-    ['Income',inr(st.income),'',m(`${inr(SAL*months)} salary + ${inr(st.inc)} other`)+(st.recv?m(`${inr(st.recv)} from people not counted`):'')],
+    ['Income',inr(st.income),'',m(`${inr(st.sal)} salary + ${inr(st.inc)} other`)+(st.recv?m(`${inr(st.recv)} from people not counted`):'')],
     [pl?'Profit':'Loss',inr(Math.abs(st.net)),pl?'gain':'loss',prev?m(`${pm}: ${prev.net>=0?'+':'−'}${inr(Math.abs(prev.net))}`):m('income minus spend')],
     ['Invested',inr(st.inv),'',dl(st.inv,prev&&prev.inv,false)||m('SIPs and funds, not spend')],
   ];
@@ -443,7 +463,7 @@ function render(){
   donut(st,prev,label,pm);
   budget(st,mc);
   $('rbadge').hidden=!st.unf;$('rbadge').textContent=st.unf>99?'99+':st.unf;
-  bhome();bhistory(mc);
+  bhome();bhistory(mc);rollNote();
   alerts();savings(mc);change(mc);recurring();renderDues();food(mc);tidyUp();
   heat(order,mc);
   calendar(byDay,cnt,label);
@@ -483,7 +503,7 @@ function monthChart(mc){
   for(const m of mon){
     const x0=L+slot*(m.i-1),x=x0+(slot-bw)/2;
     s+=`<g data-m="${m.i}" class="${sel&&sel!==m.i?'dim':''} ${sel===m.i?'on':''}" tabindex="0" role="button" aria-label="${m.n}: ${inr(m.t)}">`;
-    s+=`<rect x="${x0}" y="${T}" width="${slot}" height="${ih}" fill="transparent" data-tip="${tip(`${m.n} ${YEAR}\nSpent ${inr(m.t)}\n${m.t>SAL?'Over':'Under'} salary by ${inr(Math.abs(SAL-m.t))}`)}"/>`;
+    s+=`<rect x="${x0}" y="${T}" width="${slot}" height="${ih}" fill="transparent" data-tip="${tip(`${m.n} ${YEAR}\nSpent ${inr(m.t)}\n${m.t>salOf(m.i)?'Over':'Under'} salary by ${inr(Math.abs(salOf(m.i)-m.t))}`)}"/>`;
     let yy=y(0);
     for(const k of keys){const v=m.g[k];if(!v)continue;const h=v/mx*ih;
       s+=`<rect x="${x}" y="${yy-h}" width="${bw}" height="${Math.max(h-2,.8)}" rx="2" style="fill:${col(k===REST?'':k)}" data-tip="${tip(`${m.n} · ${k}\n${inr(v)}\n${Math.round(v/m.t*100)}% of the month`)}"/>`;yy-=h}
@@ -516,9 +536,9 @@ function heat(order,mc){
   const tot=M.map((_,i)=>data.reduce((a,d)=>a+d.v[i],0));
   let h=`<thead><tr><th>Category</th>${M.map((n,i)=>`<th class="r ${sel===i+1?'sel':''}" data-m="${i+1}" tabindex="0" role="button">${n}</th>`).join('')}<th class="r">Total</th><th class="r">Per month</th><th class="r">Budget</th></tr></thead><tbody>`;
   for(const d of data){const mx=Math.max(...d.v),t=d.v.reduce((a,b)=>a+b,0);
-    h+=`<tr><th scope="row"><i class="sw" style="background:${col(d.c)}"></i>${esc(d.c)}</th>${d.v.map((v,i)=>`<td class="r c ${sel===i+1?'sel':''} ${eff(d.c,i+1)&&v>eff(d.c,i+1)?'ob':''}" style="--p:${v?Math.round(12+70*v/mx):0}%" data-tip="${tip(`${d.c} · ${M[i]}\n${inr(v)}${eff(d.c,i+1)?`\nBudget ${inr(eff(d.c,i+1))}${v>eff(d.c,i+1)?' · over by '+inr(v-eff(d.c,i+1)):''}`:''}`)}">${v?kfmt(v):'<span class="mute">·</span>'}</td>`).join('')}<td class="r"><b>${kfmt(t)}</b></td><td class="r mute">${kfmt(t/mc)}</td><td class="r">${bud.cats[d.c]?kfmt(bud.cats[d.c]):'<span class="mute">–</span>'}</td></tr>`}
+    h+=`<tr><th scope="row"><i class="sw" style="background:${col(d.c)}"></i>${esc(d.c)}</th>${d.v.map((v,i)=>`<td class="r c ${sel===i+1?'sel':''} ${avl(d.c,i+1)&&v>avl(d.c,i+1)?'ob':''}" style="--p:${v?Math.round(12+70*v/mx):0}%" data-tip="${tip(`${d.c} · ${M[i]}\n${inr(v)}${avl(d.c,i+1)?`\nBudget ${inr(avl(d.c,i+1))}${v>avl(d.c,i+1)?' · over by '+inr(v-avl(d.c,i+1)):''}`:''}`)}">${v?kfmt(v):'<span class="mute">·</span>'}</td>`).join('')}<td class="r"><b>${kfmt(t)}</b></td><td class="r mute">${kfmt(t/mc)}</td><td class="r">${bud.cats[d.c]?kfmt(bud.cats[d.c]):'<span class="mute">–</span>'}</td></tr>`}
   const all=tot.reduce((a,b)=>a+b,0);
-  h+=`</tbody><tfoot><tr><th>Total</th>${tot.map((v,i)=>`<td class="r ${v>SAL?'loss':''}">${kfmt(v)}</td>`).join('')}<td class="r">${kfmt(all)}</td><td class="r">${kfmt(all/mc)}</td><td class="r">${(()=>{const b=SPEND.reduce((a,c)=>a+(+bud.cats[c]||0),0);return b?kfmt(b):'–'})()}</td></tr></tfoot>`;
+  h+=`</tbody><tfoot><tr><th>Total</th>${tot.map((v,i)=>`<td class="r ${v>salOf(i+1)?'loss':''}">${kfmt(v)}</td>`).join('')}<td class="r">${kfmt(all)}</td><td class="r">${kfmt(all/mc)}</td><td class="r">${(()=>{const b=SPEND.reduce((a,c)=>a+(+bud.cats[c]||0),0);return b?kfmt(b):'–'})()}</td></tr></tfoot>`;
   $('heat').innerHTML=h;
 }
 
@@ -564,6 +584,20 @@ for(const id of ['mchart','heat']){
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-step]');if(!b)return;const c=b.dataset.c,i=$('brows').querySelector(`input[data-c="${CSS.escape(c)}"]`);const v=Math.max(0,(Math.round(+i.value||0))+(+b.dataset.step));setBudget(c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('brows').addEventListener('change',e=>{const i=e.target.closest('input[data-c]');if(!i)return;const v=Math.max(0,Math.round(+i.value||0));setBudget(i.dataset.c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('bfill').addEventListener('click',fillAverages);
+$('broll').addEventListener('change',e=>{const on=e.target.checked;if(!bud.roll){const d=new Date(),p=new Date(d.getFullYear(),d.getMonth()-1,1);bud.roll={off:{},since:ymOf(p.getFullYear(),p.getMonth()+1)}}bud.roll.on=on;$('bsaved').textContent='Saving…';saveBudgets();render();toast(on?'Unused budget now carries over to next month':'Carry over is off')});
+$('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-roll]');if(!b)return;const c=b.dataset.roll,off=bud.roll.off??={};if(off[c])delete off[c];else off[c]=1;$('bsaved').textContent='Saving…';saveBudgets();render();toast(off[c]?`${c}: unused budget no longer carries over`:`${c}: unused budget carries over`)});
+function rollNote(){
+  const el=$('rollnote'),d=new Date();
+  if(d.getFullYear()!==YEAR||d.getMonth()<1){el.hidden=true;return}
+  const m=d.getMonth()+1,key=ymOf(YEAR,m),its=SPEND.map(c=>({c,v:avl(c,m)-eff(c,m)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  let seen='';try{seen=localStorage.getItem('ef-rollseen')||''}catch{}
+  if(!its.length||seen===key){el.hidden=true;return}
+  const tot=its.reduce((a,x)=>a+x.v,0);
+  el.hidden=false;
+  el.innerHTML=`<span class="rico" aria-hidden="true">↻</span><div><b>${inr(tot)} unspent in ${MN[m-2]} moved into ${MN[m-1]}</b><span class="s mute">${its.slice(0,4).map(x=>`${esc(x.c)} +${inr(x.v)}`).join(' · ')}${its.length>4?` · ${its.length-4} more`:''}</span></div><button class="x" id="rollx" aria-label="Dismiss">✕</button>`;
+  $('rollx').onclick=()=>{try{localStorage.setItem('ef-rollseen',key)}catch{}el.hidden=true};
+}
+function toast(msg){const t=$('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2600)}
 $('exp').addEventListener('click',exportCsv);
 $('sgoal').addEventListener('change',e=>{prefs.savingsGoal=Math.max(0,Math.min(90,+e.target.value||0));render();if(db)db.doc('settings/prefs').set(prefs).catch(()=>{})});
 $('tidy').addEventListener('change',async e=>{const s=e.target.closest('select[data-rule]');if(!s||!s.value)return;const k=s.dataset.rule,id=rkey(k),r=rows.find(x=>mkey(x.mer)===k);rules[id]={cat:s.value,d:'D',name:r?r.mer:k,key:k,at:Date.now()};render();if(db)try{await db.doc('rules/'+id).set(rules[id])}catch(err){status('Could not save rule: '+(err.code||err.message))}});
@@ -597,15 +631,35 @@ function route(){const h=location.hash.slice(1),v=VIEWS.includes(h)?h:'home';
 addEventListener('hashchange',route);
 const mro=new ResizeObserver(()=>{if($('mchart').clientWidth)monthChart(monthsCovered())});mro.observe($('mchart'));
 
+/* ---------- salary: one amount per month, kept as a history of changes ---------- */
+// prefs.salaryHist = {'YYYY-MM': amount} where each amount applies from that month on.
+// prefs.salary stays the latest amount (onboarding and older data use it).
+const nowYm=()=>{const d=new Date();return ymOf(d.getFullYear(),d.getMonth()+1)};
+const salBase=()=>+prefs.salary>0?+prefs.salary:90000;
+function salFrom(hist,base,ym){let best=null;for(const k in hist)if(k<=ym&&(best===null||k>best))best=k;return best===null?base:+hist[best]}
+const salOf=m=>salFrom(prefs.salaryHist||{},salBase(),ymOf(YEAR,m));
+const salSum=mc=>{let t=0;for(let m=1;m<=mc;m++)t+=salOf(m);return t};
+const curMonth=()=>{const d=new Date();return d.getFullYear()===YEAR?d.getMonth()+1:12};
+const salSet=()=>+prefs.salary>0||Object.keys(prefs.salaryHist||{}).length>0;
+// the history a save would produce: from this month on, or for the whole of the year on screen
+function salPlan(v,scope){
+  const h={...(prefs.salaryHist||{})};
+  if(!Object.keys(h).length)h['0000-01']=salBase(); // keep what earlier months used
+  const from=scope==='year'?ymOf(YEAR,1):nowYm();
+  for(const k of Object.keys(h))if(k>=from&&(scope!=='year'||k<=ymOf(YEAR,12)))delete h[k]; // later changes are replaced
+  h[from]=v;
+  return h;
+}
+
 /* ---------- storage ---------- */
 const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 function applyPrefs(){
-  SAL=+prefs.salary>0?+prefs.salary:90000;
+  SAL=salOf(curMonth());
   const n=String(prefs.selfName||'').trim().toLowerCase();
   SELF=n.length>=3?new RegExp(reEsc(n)):/(?!)/;
   catCache.clear();
   for(const el of document.querySelectorAll('.salv'))el.textContent=inr(SAL);
-  if(document.activeElement!==$('psal'))$('psal').value=+prefs.salary>0?prefs.salary:'';
+  salView();
   if(document.activeElement!==$('pself'))$('pself').value=prefs.selfName||'';
   $('precv').checked=!!prefs.countReceived;
 }
@@ -626,7 +680,8 @@ async function loadDb(){
     allRows=[];for(const d of ms.docs){const x=d.data();if(x&&Array.isArray(x.rows))allRows.push(...x.rows)}
     marks={};for(const d of mk.docs)marks[d.id]=d.data();
     try{const [rl,pf,du]=await Promise.all([db.collection('rules').get(),db.doc('settings/prefs').get(),db.doc('meta/dues').get()]);rules={};for(const d of rl.docs)rules[d.id]=d.data();if(pf.exists)prefs={...prefs,...pf.data()};if(du.exists)dues=du.data()||dues}catch{}
-    try{const b=await db.doc('budgets/default').get();if(b.exists){const x=b.data()||{};bud={cats:x.cats||{},months:x.months||{}}}}catch{}
+    try{const b=await db.doc('budgets/default').get();if(b.exists){const x=b.data()||{};bud={cats:x.cats||{},months:x.months||{},roll:x.roll||null}}}catch{}
+    if(!bud.roll){const d=new Date(),p=new Date(d.getFullYear(),d.getMonth()-1,1);bud.roll={on:true,off:{},since:ymOf(p.getFullYear(),p.getMonth()+1)};saveBudgets()} // on by default, counting last month's leftovers
     const meta=await db.doc('meta/sync').get();
     const m=meta.exists?meta.data():{};
     applyPrefs();applyYear();
@@ -721,7 +776,53 @@ $('sync').addEventListener('click',syncTap);
 function saveFile(name,blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 let pTimer=null;
 function savePrefs(){clearTimeout(pTimer);pTimer=setTimeout(async()=>{try{await db.doc('settings/prefs').set(prefs);$('psaved').textContent='Saved'}catch(err){$('psaved').textContent='Could not save: '+(err.code||err.message)}},500)}
-$('psal').addEventListener('input',e=>{const v=Math.max(0,Math.round(+e.target.value||0));prefs.salary=v||null;applyPrefs();render();savePrefs()});
+// Salary: edit, preview the effect, then Save. Nothing changes until Save.
+let salScope='month';
+function salView(){
+  const v=SAL, h=prefs.salaryHist||{}, ks=Object.keys(h).filter(k=>k!=='0000-01').sort(), last=ks[ks.length-1];
+  $('salamt').textContent=salSet()?inr(v):'Not set';
+  $('salnote').textContent=!salSet()?`Using ₹90,000 until you set it`:last?`since ${MN[+last.slice(5,7)-1]} ${last.slice(0,4)}`:'every month';
+}
+function salEdit(open){
+  $('saled').hidden=!open;$('salview').hidden=open;
+  if(!open)return;
+  salScope=salSet()?'month':'year';
+  $('psal').value=salSet()?SAL:'';
+  salPreview();$('psal').focus();$('psal').select();
+}
+function salPreview(){
+  const v=Math.round(+$('psal').value||0), now=new Date(), thisYr=now.getFullYear()===YEAR;
+  $('salscope').innerHTML=`<span class="s mute">Starts from</span>${thisYr?`<button type="button" data-s="month" aria-pressed="${salScope==='month'}">${MN[now.getMonth()]} onward</button>`:''}<button type="button" data-s="year" aria-pressed="${salScope==='year'||!thisYr}">All of ${YEAR}</button>`;
+  if(!thisYr)salScope='year';
+  const ok=v>=1000&&v<=1e8;
+  if(!ok){$('salprev').innerHTML=v?'<span class="loss">Enter a monthly amount between ₹1,000 and ₹10 crore.</span>':'Enter your monthly take-home salary.';$('salsave').disabled=true;return}
+  const h=salPlan(v,salScope), mc=monthsCovered(), m0=sel||Math.min(curMonth(),mc)||1;
+  const nOf=m=>salFrom(h,salBase(),ymOf(YEAR,m));
+  const st=stats(rows.filter(r=>inMonth(r,m0)),salOf(m0)), d0=nOf(m0)-salOf(m0);
+  let dy=0;for(let m=1;m<=mc;m++)dy+=nOf(m)-salOf(m);
+  const yr=stats(rows,salSum(mc)), rate=(n,i)=>i?Math.round(n/i*100)+'%':'–';
+  const arrow=(a,b)=>a===b?`<b>${a}</b> <span class="mute">no change</span>`:`${a} → <b>${b}</b>`;
+  const pl=n=>(n<0?'−':'')+inr(Math.abs(n));
+  $('salprev').innerHTML=`<b>What changes</b>
+    <div class="sp"><span>${MN[m0-1]} profit</span><span>${arrow(pl(st.net),pl(st.net+d0))}</span></div>
+    <div class="sp"><span>${MN[m0-1]} savings rate</span><span>${arrow(rate(st.net,st.income),rate(st.net+d0,st.income+d0))}</span></div>
+    <div class="sp"><span>${YEAR} profit so far</span><span>${arrow(pl(yr.net),pl(yr.net+dy))}</span></div>`;
+  $('salsave').disabled=!dy&&nOf(curMonth())===SAL&&salSet();
+}
+async function salSave(){
+  const v=Math.round(+$('psal').value||0);if(!(v>=1000))return;
+  prefs.salaryHist=salPlan(v,salScope);prefs.salary=v;
+  applyPrefs();render();salEdit(false);
+  toast('Salary saved. Every number is recalculated.');
+  if(db)try{clearTimeout(pTimer);await db.doc('settings/prefs').set(prefs);$('psaved').textContent=''}catch(err){$('psaved').textContent='Could not save: '+(err.code||err.message)}
+}
+$('saledit').addEventListener('click',()=>salEdit(true));
+$('salcancel').addEventListener('click',()=>salEdit(false));
+$('salsave').addEventListener('click',salSave);
+$('psal').addEventListener('input',salPreview);
+$('psal').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('salsave').disabled)salSave();else if(e.key==='Escape')salEdit(false)});
+$('salscope').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(b){salScope=b.dataset.s;salPreview()}});
+
 $('precv').addEventListener('change',e=>{prefs.countReceived=e.target.checked;render();savePrefs()});
 $('pself').addEventListener('input',e=>{prefs.selfName=e.target.value.trim().slice(0,40);applyPrefs();render();savePrefs()});
 async function gmailState(){
@@ -845,7 +946,7 @@ function closeOnb(){clearInterval(onbTimer);$('onb').hidden=true}
 $('onbf1').addEventListener('submit',async e=>{
   e.preventDefault();
   const email=$('oemail').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return;
-  prefs.gmail=email;prefs.gmailVia='script';gm.forgetToken();const sal=Math.round(+$('osal').value||0);if(sal>0)prefs.salary=sal;
+  prefs.gmail=email;prefs.gmailVia='script';gm.forgetToken();const sal=Math.round(+$('osal').value||0);if(sal>0&&sal!==SAL){if(Object.keys(prefs.salaryHist||{}).length)prefs.salaryHist=salPlan(sal,'month');prefs.salary=sal}
   const sn=$('oself').value.trim();if(sn)prefs.selfName=sn.slice(0,40);
   applyPrefs();render();
   const btn=e.submitter;if(btn)btn.disabled=true;
