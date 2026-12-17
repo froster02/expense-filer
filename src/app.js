@@ -226,10 +226,11 @@ function bhome(){
   const first=M.bc.find(x=>x.k==='risk'&&x.cross)||M.bc.find(x=>x.k==='over');
   const nd=(dues.items||[]).filter(x=>x.due&&!paidMap.has(x.k)).map(x=>({...x,n:Math.round((new Date(x.due+'T12:00:00')-new Date(`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T12:00:00`))/864e5)})).filter(x=>x.n>=0).sort((a,b)=>a.n-b.n)[0];
   const safe=M.cur&&leftAmt>0?leftAmt/(M.left+1):0;
-  $('bhome').innerHTML=`<div class="eyebrow">Budget · ${esc(lbl)}</div>
+  $('bhome').innerHTML=`<div class="bhead"><div class="ringw" role="img" aria-label="${Math.round(M.ts/M.tb*100)}% of budget used">${ring(M.ts/M.tb,pace,cls)}<div class="rc"><b>${Math.round(M.ts/M.tb*100)}%</b><span>used</span></div></div>
+    <div><div class="eyebrow">Budget · ${esc(lbl)}</div>
     <div class="big ${leftAmt>=0?'':'loss'}">${inr(Math.abs(leftAmt))} <span>${leftAmt>=0?'left':'over budget'}</span></div>
     <div class="mute s">of ${inr(M.tb)}${M.cur?` · ${M.left+1} day${M.left?'s':''} to go${leftAmt>0?` · about ${inr(safe)} a day`:''}`:''}</div>
-    ${cls!=='ok'||M.cur?`<div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:`On track to finish ${inr(M.tb-M.tp)} under`}</div>`:''}
+    ${cls!=='ok'||M.cur?`<div class="verdict ${cls}">${cls==='over'?'Over budget':cls==='risk'?`At this pace you'll end ${inr(M.tp-M.tb)} over`:`On track to finish ${inr(M.tb-M.tp)} under`}</div>`:''}</div></div>
     <div class="blist2">${M.bc.slice(0,3).map(x=>simpleRow(x,m)).join('')}</div>
     <a class="go" href="#budget">See all ${M.bc.length} categor${M.bc.length>1?'ies':'y'} ›</a>`;
 }
