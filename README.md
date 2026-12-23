@@ -2,11 +2,17 @@
 
 Personal expense tracker built from bank and card alert emails (INR). Each person signs in with GitHub and sees only their own data.
 
+## Try the dashboard
+
+Run `npm ci` and `npm run dev`. With both Supabase variables unset, the app uses a labeled demo account with synthetic expenses. Edits to sample records reset on reload. Appearance and month selection are stored on the device. Sign-in, Gmail, and database backups require a configured backend.
+
+Run `npm test` with Node 22 or later for import and live refresh tests. Run `npm run build` to build the production bundle.
+
 ## How it works
 
 - **Frontend**: static Vite app (`index.html`, `src/`), deployed on Vercel.
 - **Auth**: Supabase Auth with the GitHub provider, and optionally Google (`VITE_AUTH_GOOGLE=1`). The avatar in the header opens the account menu: appearance and sign out.
-- **Salary**: More › Account › Edit, then Save. A preview shows how profit and savings rate change first. A change applies from this month on or to the whole year, kept per month in `settings/prefs.salaryHist`, so past months keep the salary you had.
+- **Salary**: More › Account › Edit, then Save. Salary contributes zero until configured. A preview shows how profit and savings rate change first. A change applies from this month on or to the whole year, kept per month in `settings/prefs.salaryHist`, so past months keep the salary you had.
 - **Budget carry over**: unused budget moves into next month, up to one extra month's limit (Travel and Shopping uncapped). Overspend is not deducted. Resets each January. On by default, switchable overall or per category (`budgets/default.roll`).
 - **Appearance**: Auto (follows the device), Light, Dark and Eye comfort (warm, low glare). Saved per device.
 - **Data**: Supabase Postgres (`supabase/migrations`). Row level security limits every row to its owner.
@@ -14,7 +20,14 @@ Personal expense tracker built from bank and card alert emails (INR). Each perso
   - `docs_history`: every overwrite or delete keeps the previous version (trigger), so nothing is lost by a bad write.
   - `inbox`: raw alert and statement emails pushed by each person's Gmail script.
 - **Gmail**: each person runs a Google Apps Script in their own Google account (More › Connect your Gmail makes it with a personal token). It sends new alerts every 30 minutes to the `ingest` RPC. No Google OAuth app or verification is needed.
-- The page parses inbox emails into transactions on open or on Sync.
+- The dashboard shows spending after exclusions and the available amount after expenses and investments. Salary credits are excluded to avoid counting the configured salary twice.
+- Receipts can be filtered by merchant, card, category, or amount. CSV exports follow those filters.
+
+## Automatic refresh
+
+Apply `supabase/migrations/0002_live_alerts.sql` once on existing installations. It adds the inbox to Supabase Realtime. The client subscribes to inserts for the current account under the existing row security policy. After a burst of alerts, it reads the inbox and merges transactions by message ID. Conflicting monthly imports retry against the latest version.
+
+While the dashboard is visible, script accounts also check the inbox every minute and on reconnect. The Apps Script still forwards alerts every 30 minutes. Direct Google connections check Gmail every five minutes while the browser token is valid. Tap Sync to check immediately or renew access. Neither mode can receive a bank alert before it reaches its source.
 
 ## Setup
 

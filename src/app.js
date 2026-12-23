@@ -1,10 +1,13 @@
-import { sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
+import { watchAlerts } from './live.js';
+import { sampleDb } from './demo.js';
+import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
+import { mergeMonth } from './imports.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import * as gm from './gmail.js';
 import { initTheme } from './theme.js';
 
-let SAL=90000, YEAR=new Date().getFullYear(), SELF=/(?!)/;
+let SAL=0, YEAR=new Date().getFullYear(), SELF=/(?!)/;
 const selfT={test:x=>SELF.test(x)};
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const EXCL=new Set(['Card bill payment','Self transfer','Card credit']);
@@ -15,7 +18,9 @@ let allRows=[], rows=[], marks={}, sel=new Date().getMonth()+1, shown=200, db=nu
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
-const inr2=n=>'₹'+n.toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2});
+const rupees=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
+const paise=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
+const inr2=n=>(Math.round(n*100)%100?paise:rupees).format(n);
 const status=t=>$('status').textContent=t;
 
 /* ---------- parsing ---------- */
@@ -44,7 +49,7 @@ const R=[
 function upi(s){s=tidy(s);const p=s.split('/');return tidy(p.length>1?p[p.length-1]:s)}
 function parse(text){
   const t=clean(text);
-  for(const [re,f] of R){const m=t.match(re);if(m){const o=f(m);o.a=num(o.a);o.mer=tidy(o.mer);if(!(o.a>0))return null;return o}}
+  for(const [re,f] of R){const m=t.match(re);if(m){const o=f(m);o.a=num(o.a);o.mer=tidy(o.mer);if(!Number.isFinite(o.a)||!(o.a>0))return null;return o}}
   return null;
 }
 const K=[
@@ -100,8 +105,11 @@ function stats(list,salAmt){
     else{cr+=r.a;flowC[c]=(flowC[c]||0)+r.a;if(c==='Received from people'&&!prefs.countReceived)recv+=r.a;else if(!EXCL.has(c)&&c!=='Salary')inc+=r.a}
     if(!isFiled(r)&&!EXCL.has(c))unf++;
   }
-  const income=salAmt+inc;
-  return {spent,inv,inc,recv,income,net:income-spent,left:income-spent-inv,cr,db:db_,cat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
+  // Round at the currency boundary before calculating balances and rates.
+  const money=n=>Math.round(n*100)/100;
+  spent=money(spent);inv=money(inv);inc=money(inc);
+  const income=money(salAmt+inc);
+  return {spent,inv,inc,recv,income,net:money(income-spent),left:money(income-spent-inv),cr,db:db_,cat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
 }
 const inMonth=(r,m)=>m===0||+r.date.slice(5,7)===m;
 const monthsCovered=()=>{const now=new Date();return now.getFullYear()===YEAR?now.getMonth()+1:12};
@@ -291,7 +299,7 @@ function recurring(){
   }
   out.sort((a,b)=>b.active-a.active||b.typical-a.typical);
   const act=out.filter(x=>x.active), fixed=act.reduce((a,x)=>a+x.typical,0), inv=act.filter(x=>x.cat===INV).reduce((a,x)=>a+x.typical,0);
-  $('rech').innerHTML=`<b>${inr(fixed)}</b> a month in regular charges <span class="mute s">(${act.length} active${inv?`, ${inr(inv)} of it investments`:''}) · ${Math.round(fixed/SAL*100)}% of salary</span>`;
+  $('rech').innerHTML=`<b>${inr(fixed)}</b> a month in regular charges <span class="mute s">(${act.length} active${inv?`, ${inr(inv)} of it investments`:''})${SAL?' · '+Math.round(fixed/SAL*100)+'% of salary':''}</span>`;
   $('rec').innerHTML=out.length?out.map(x=>`<div class="li ${x.active?'':'ex'}" data-tip="${tip(`${x.name}\nSeen in ${x.months} months · last ${fmtD(x.last)}${x.active?`\nNext expected around ${fmtD(x.next)}`:'\nNo charge in the last 45 days'}`)}"><div><b>${esc(x.name)}</b><span class="s mute">${x.active?`next ~${esc(fmtD(x.next))}`:'stopped?'} · ${x.months} months</span></div><span class="chip" style="--cc:${col(x.cat)}">${esc(x.cat)}</span><span class="n">${inr(x.typical)}</span></div>`).join(''):'<p class="mute">No repeating charges found yet.</p>';
 }
 
@@ -378,13 +386,16 @@ function renderDues(){
   $('dueh').innerHTML=known?`<b>${inr(known)}</b> due on upcoming statements <span class="mute s">(where the email shows the amount)</span>`:it.length?'<span class="mute s">Latest statement from each card, from your statement emails</span>':'';
   $('dues').innerHTML=it.length?it.map(x=>{const n=x.due?dl(x.due):null,pd=paidMap.get(x.k);const st=pd?`<span class="gain">✓ ${pd.sure?'Paid':'Looks paid'}: ${inr(pd.sum)} on ${fmtD(pd.date)}${pd.sure?'':' · '+esc(pd.via)}</span>`:n==null?'':n<0?`<span class="mute">due date passed ${fmtD(x.due)}</span>`:n<=5?`<span class="loss">▲ due ${n?`in ${n} day${n===1?'':'s'}`:'today'}, ${fmtD(x.due)}</span>`:`due ${fmtD(x.due)} · ${n} days`;
     return `<div class="li"><div><b>${esc(x.name)}</b><span class="s mute">statement ${esc(fmtD(x.stmt))}${st?' · ':''}</span><span class="s">${st}</span></div><span class="s mute">${x.min!=null?'min '+inr(x.min):''}</span><span class="n">${x.total!=null?inr2(x.total):x.locked?(x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">Locked PDF ↗</a>`:'In locked PDF'):'–'}</span></div>`}).join('')+`<p class="s mute" style="margin:10px 0 0">HSBC puts the amount and due date only inside a password-protected PDF, so those show the statement date and a link to the email.</p>`
-    :`<p class="mute">${db?'Card statements load on the next sync.':'Sign in to load card statements.'}</p>`;
+    :`<p class="mute">${demo?'No outstanding statements in this sample.':db?'Card statements load on the next sync.':'Sign in to load card statements.'}</p>`;
 }
 
 
 function csvRows(){
-  const q=$('q').value.toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,u=$('unf').checked;
-  return rows.filter(r=>inMonth(r,sel)&&(!q||r.mer.toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r))))).sort((a,b)=>a.ts-b.ts);
+  return filteredReceipts(rows.filter(r=>inMonth(r,sel))).sort((a,b)=>a.ts-b.ts);
+}
+function filteredReceipts(list){
+  const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,u=$('unf').checked;
+  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
 }
 function toCsv(list){const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
   return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No'].map(q).join(','))].join('\n')}
@@ -415,9 +426,39 @@ const tip=s=>esc(s);
 const hbars=(items,fmt)=>{const m=Math.max(1,...items.map(x=>x.v));return items.length?items.map(x=>`<div class="hb ${x.cls||''}" data-tip="${tip(x.tip||'')}"><div class="hl"><span>${esc(x.k)}</span><span class="n">${fmt(x)}</span></div><div class="t"><span class="f" style="width:${x.v/m*100}%;${x.c?'background:'+x.c:''}"></span></div></div>`).join(''):'<p class="mute">Nothing here for this period.</p>'};
 function daysIn(){
   const now=new Date(),isCurYr=now.getFullYear()===YEAR;
-  if(sel===0)return isCurYr?Math.floor((now-new Date(YEAR,0,1))/864e5)+1:365;
+  if(sel===0){
+    const end=isCurYr?Date.UTC(YEAR,now.getMonth(),now.getDate()+1):Date.UTC(YEAR+1,0,1);
+    return (end-Date.UTC(YEAR,0,1))/864e5;
+  }
   const n=new Date(YEAR,sel,0).getDate();
   return isCurYr&&now.getMonth()+1===sel?now.getDate():n;
+}
+
+function overview(list,st,label){
+  const bins=Array(sel?daysIn():monthsCovered()).fill(0);
+  for(const row of list) if(counted(row)){
+    const i=Number(sel?row.date.slice(8):row.date.slice(5,7))-1;
+    if(i>=0 && i<bins.length)bins[i]+=Math.round(row.a*100);
+  }
+  const max=Math.max(1,...bins);
+  const bars=bins.map((v,i)=>{
+    const day=sel?String(i+1):MN[i];
+    const title=(sel?day+' '+MN[sel-1]:day)+' · '+inr2(v/100);
+    const tick=i===0||i===bins.length-1||((i+1)%Math.ceil(bins.length/5)===0 && i>1 && i<bins.length-2);
+    return `<div data-tip="${esc(title)}"><i style="height:${v/max*100}%"></i><small>${tick?day:''}</small></div>`;
+  }).join('');
+  $('overview').innerHTML=`
+    <div class="ch"><h2>Total spending</h2><a href="#spend">Insights →</a></div>
+    <strong>${inr2(st.spent)}</strong>
+    <div class="hist" role="img" aria-label="${sel?'Daily':'Monthly'} spending for ${label}">${bars}</div>
+    <div class="summary"><div>Income<b>${inr2(st.income)}</b></div><div>Invested<b>${inr2(st.inv)}</b></div><div>Available<b>${inr2(st.left)}</b></div></div>
+    ${!st.sal?'<a href="#more">Add salary to income →</a>':''}`;
+  $('recent').innerHTML=[...list].sort((a,b)=>b.ts-a.ts).slice(0,5).map(r=>{
+    const name=nm(r.mer)||'Unknown', category=catOf(r);
+    return `<div class="transaction"><span style="--accent:${col(category)}">${esc(name[0].toUpperCase())}</span>
+      <div><b>${esc(name)}</b><small>${esc(category)} · ${esc(dayLabel(r.date))}</small></div>
+      <b class="${r.d==='C'?'gain':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div>`;
+  }).join('')||`<p class="mute">No transactions in ${label}.</p>${!demo&&!prefs.gmail?'<a href="#more">Set up Gmail in More →</a>':''}`;
 }
 
 function render(){
@@ -434,17 +475,15 @@ function render(){
   const pm=sel>1?MN[sel-2]:'';
   const label=sel===0?`Jan to ${MN[mc-1]} ${YEAR}`:`${MN[sel-1]} ${YEAR}`;
   const pl=st.net>=0;
-  $('finding').innerHTML= rows.length? `${esc(label)}: you spent <b>${inr(st.spent)}</b> (${Math.round(st.pct)}% of salary) and ${pl?'saved':'overspent by'} <b class="${pl?'gain':'loss'}">${inr(Math.abs(st.net))}</b>.`
-    : 'No transactions saved yet. Press Sync inbox to read your bank and card alerts.';
-
+  overview(list,st,label);
   /* KPIs */
   const dl=(cur,old,lowerIsGood)=>{if(!prev||!old)return '';const p=(cur-old)/old*100,up=p>=0,good=lowerIsGood?!up:up;return `<span class="delta ${good?'gain':'loss'}">${up?'▲':'▼'} ${Math.abs(Math.round(p))}% vs ${pm}</span>`};
   const m=s=>`<span class="delta mute">${esc(s)}</span>`;
-  const rate=x=>x.income?Math.round(x.net/x.income*100):0;
+  const rate=x=>x.income?Math.round(x.net/x.income*100)+'%':'–';
   const k=[ // the sentence above already gives spent and saved, so the tiles add what it doesn't
     ['Income',inr(st.income),'',m(`${inr(st.sal)} salary + ${inr(st.inc)} other`)+(st.recv?m(`${inr(st.recv)} from people not counted`):'')],
     ['Invested',inr(st.inv),'',dl(st.inv,prev&&prev.inv,false)||m('SIPs and funds')],
-    ['Savings rate',rate(st)+'%',pl?'gain':'loss',prev?m(`${pm}: ${rate(prev)}%`):m('of income kept')],
+    ['Savings rate',rate(st),pl?'gain':'loss',prev?m(`${pm}: ${rate(prev)}`):m('of income kept')],
   ];
   $('kpis').innerHTML=k.map(([l,v,c,s])=>`<div class="kpi"><div class="l">${esc(l)}</div><div class="v ${c}">${esc(v)}</div>${s}</div>`).join('');
 
@@ -508,7 +547,7 @@ function monthChart(mc){
   const keys=[...topCats,REST];
   const mon=MN.slice(0,mc).map((n,i)=>{const g={};let t=0;for(const r of rows)if(inMonth(r,i+1)&&counted(r)){const k=grp(catOf(r));g[k]=(g[k]||0)+r.a;t+=r.a}return {n,i:i+1,g,t}});
   const W=Math.max(300,Math.round($('mchart').clientWidth||680)),H=W<500?230:270,L=44,B=26,T=22,R=8,ih=H-T-B,iw=W-L-R;
-  const raw=Math.max(SAL*1.15,...mon.map(m=>m.t))*1.06;
+  const raw=Math.max(1,...mon.map(m=>salOf(m.i)*1.15),...mon.map(m=>m.t))*1.06;
   const st=[1e4,2e4,25e3,5e4,1e5,2e5,5e5].find(s=>raw/s<=5)||1e6, mx=Math.ceil(raw/st)*st;
   const y=v=>T+ih-v/mx*ih, slot=iw/mc, bw=Math.min(40,slot*.62);
   let s=`<svg class="mchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly spending by category, ${YEAR}">`;
@@ -516,16 +555,22 @@ function monthChart(mc){
   for(const m of mon){
     const x0=L+slot*(m.i-1),x=x0+(slot-bw)/2;
     s+=`<g data-m="${m.i}" class="${sel&&sel!==m.i?'dim':''} ${sel===m.i?'on':''}" tabindex="0" role="button" aria-label="${m.n}: ${inr(m.t)}">`;
-    s+=`<rect x="${x0}" y="${T}" width="${slot}" height="${ih}" fill="transparent" data-tip="${tip(`${m.n} ${YEAR}\nSpent ${inr(m.t)}\n${m.t>salOf(m.i)?'Over':'Under'} salary by ${inr(Math.abs(salOf(m.i)-m.t))}`)}"/>`;
+    s+=`<rect x="${x0}" y="${T}" width="${slot}" height="${ih}" fill="transparent" data-tip="${tip(`${m.n} ${YEAR}\nSpent ${inr(m.t)}\n${salOf(m.i)?'Salary '+inr(salOf(m.i)):'Salary not set'}`)}"/>`;
     let yy=y(0);
     for(const k of keys){const v=m.g[k];if(!v)continue;const h=v/mx*ih;
       s+=`<rect x="${x}" y="${yy-h}" width="${bw}" height="${Math.max(h-2,.8)}" rx="2" style="fill:${col(k===REST?'':k)}" data-tip="${tip(`${m.n} · ${k}\n${inr(v)}\n${Math.round(v/m.t*100)}% of the month`)}"/>`;yy-=h}
     if(slot>=44||sel===m.i)s+=`<text class="tl" x="${x+bw/2}" y="${yy-6}" text-anchor="middle">${m.t?kfmt(m.t):''}</text>`;
     s+=`<text class="ml" x="${x+bw/2}" y="${H-7}" text-anchor="middle">${slot<30?m.n[0]:m.n}</text></g>`;
   }
-  s+=`<line class="sal" x1="${L}" x2="${W-R}" y1="${y(SAL)}" y2="${y(SAL)}"/></svg>`;
-  $('mchart').innerHTML=s;
-  $('mlegend').innerHTML='<span><svg width="18" height="10" style="vertical-align:middle;margin-right:6px"><line class="sal" x1="0" x2="18" y1="5" y2="5"/></svg>Salary ₹'+Math.round(SAL/1000)+'k</span>'+keys.filter(k=>mon.some(m=>m.g[k])).map(k=>`<span><i class="sw" style="background:${col(k===REST?'':k)}"></i>${esc(k)}</span>`).join('');
+  for(const m of mon){
+    const salary=salOf(m.i);
+    if(!salary)continue;
+    const x=L+slot*(m.i-1);
+    s+=`<line class="sal" x1="${x}" x2="${x+slot}" y1="${y(salary)}" y2="${y(salary)}"/>`;
+  }
+  $('mchart').innerHTML=s+'</svg>';
+  $('salLegend').hidden=!mon.some(m=>salOf(m.i));
+  $('mlegend').innerHTML=keys.filter(k=>mon.some(m=>m.g[k])).map(k=>`<span><i class="sw" style="background:${col(k===REST?'':k)}"></i>${esc(k)}</span>`).join('');
 }
 
 function donut(st,prev,label,pm){
@@ -582,19 +627,18 @@ function dayLabel(d){
   return d===t?'Today':d===ys?'Yesterday':new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 }
 function table(list,label){
-  const q=$('q').value.toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,u=$('unf').checked;
-  const v=list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
+  const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
   const spent=v.reduce((a,r)=>a+(counted(r)?r.a:0),0);
   $('lh').textContent=`Receipts, ${label}`;
-  $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr(spent)} spent`:'';
+  $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} spent`:'';
   let last='',h='';
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
     h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span><span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div></div>`;
   }
-  const filtered=q||fc||fd||u;
+  const filtered=v.length!==list.length;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
   $('more').style.display=v.length>shown?'':'none';
 }
@@ -609,7 +653,12 @@ for(const id of ['mchart','heat']){
   $(id).addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)pick(sel===+b.dataset.m?0:+b.dataset.m)});
   $(id).addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const b=e.target.closest('[data-m]');if(b){e.preventDefault();pick(sel===+b.dataset.m?0:+b.dataset.m)}}});
 }
-['q','fcat','fdir','unf'].forEach(id=>$(id).addEventListener('input',()=>{shown=200;render()}));
+let filterFrame;
+['q','fcat','fdir','unf'].forEach(id=>$(id).addEventListener('input',()=>{
+  shown=200;
+  cancelAnimationFrame(filterFrame);
+  filterFrame=requestAnimationFrame(()=>table(rows.filter(r=>inMonth(r,sel)),sel?MN[sel-1]+' '+YEAR:'Jan to '+MN[monthsCovered()-1]+' '+YEAR));
+}));
 $('tb').addEventListener('click',e=>{if(e.target.id!=='clearf')return;$('q').value='';$('fcat').value='';$('fdir').value='';$('unf').checked=false;shown=200;render()});
 $('topseg').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;for(const x of $('topseg').children)x.setAttribute('aria-pressed',String(x===b));$('big').hidden=b.dataset.v!=='pay';$('merch').hidden=b.dataset.v!=='mer'});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-step]');if(!b)return;const c=b.dataset.c,i=$('brows').querySelector(`input[data-c="${CSS.escape(c)}"]`);const v=Math.max(0,(Math.round(+i.value||0))+(+b.dataset.step));setBudget(c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
@@ -669,7 +718,7 @@ const mro=new ResizeObserver(()=>{if($('mchart').clientWidth)monthChart(monthsCo
 // prefs.salaryHist = {'YYYY-MM': amount} where each amount applies from that month on.
 // prefs.salary stays the latest amount (onboarding and older data use it).
 const nowYm=()=>{const d=new Date();return ymOf(d.getFullYear(),d.getMonth()+1)};
-const salBase=()=>+prefs.salary>0?+prefs.salary:90000;
+const salBase=()=>+prefs.salary>0?+prefs.salary:0;
 function salFrom(hist,base,ym){let best=null;for(const k in hist)if(k<=ym&&(best===null||k>best))best=k;return best===null?base:+hist[best]}
 const salOf=m=>salFrom(prefs.salaryHist||{},salBase(),ymOf(YEAR,m));
 const salSum=mc=>{let t=0;for(let m=1;m<=mc;m++)t+=salOf(m);return t};
@@ -700,6 +749,7 @@ function applyPrefs(){
 function applyYear(){
   const ys=[...new Set([new Date().getFullYear(),...allRows.map(r=>+r.date.slice(0,4))])].sort((a,b)=>b-a);
   if(!ys.includes(YEAR))YEAR=ys[0];
+  if(sel>monthsCovered()||sel<0)sel=monthsCovered();
   rows=allRows.filter(r=>+r.date.slice(0,4)===YEAR);
   $('yrrow').hidden=ys.length<2;
   $('yr').innerHTML=ys.map(y=>`<option value="${y}"${y===YEAR?' selected':''}>${y}</option>`).join('');
@@ -727,26 +777,24 @@ async function loadDb(){
 async function saveRows(newRows){
   const byM={};for(const r of newRows)(byM[r.date.slice(0,7)]??=[]).push(r);
   for(const [m,list] of Object.entries(byM)){
-    const ref=db.doc('months/'+m);const snap=await ref.get();
-    const cur=snap.exists&&Array.isArray(snap.data().rows)?snap.data().rows:[];
-    const map=new Map(cur.map(r=>[r.id,r]));for(const r of list)if(!map.has(r.id))map.set(r.id,r);
-    await ref.set({rows:[...map.values()].sort((a,b)=>a.ts-b.ts)});
+    const merged = await mergeMonth(sb, 'months/'+m,list);
+    allRows = allRows.filter(row=>row.date.slice(0,7)!==m).concat(merged);
   }
 }
 
 /* ---------- sync: parse emails the Gmail script pushed into the inbox table ---------- */
 function prog(p){$('prog').style.display=p==null?'none':'block';$('prog').firstElementChild.style.width=(p||0)*100+'%'}
 let syncMeta={},again=false;
-async function sync(){
-  if(!db)return;
+async function sync(background=false){
+  if(!db||demo)return;
   if(busy){again=true;return} // run once more after this one, e.g. Gmail was connected mid-sync
   busy=true;$('sync').disabled=true;
   try{
     const known=new Set(allRows.map(r=>r.id));
     let since=syncMeta.inbox||'1970-01-01T00:00:00Z',newest=since;const found=[];let seen=0;
-    status('Reading new alerts…');prog(.1);
+    if (!background) {status('Reading new alerts…');prog(.1)}
     for(let from=0;;from+=1000){
-      const {data,error}=await sb.from('inbox').select('id,thread_id,sent_at,subject,body,received_at').gt('received_at',since).order('received_at').range(from,from+999);
+      const {data,error}=await sb.from('inbox').select('id,thread_id,sent_at,subject,body,received_at').gt('received_at',since).order('received_at').order('id').range(from,from+999);
       if(error)throw error;
       for(const m of data){
         seen++;if(m.received_at>newest)newest=m.received_at;
@@ -754,8 +802,12 @@ async function sync(){
         const o=parse((m.subject||'')+' '+(m.body||''));
         if(o){found.push(mk(o,{id:m.id,date:m.sent_at,threadId:m.thread_id},{id:m.thread_id}));known.add(m.id)}
       }
-      prog(.1+.6*Math.min(1,seen/3000));
+      if(!background)prog(.1+.6*Math.min(1,seen/3000));
       if(data.length<1000)break;
+    }
+    if (background && !seen && !(useGoogle() && gm.hasToken())) {
+      status(useGoogle()?'Tap Sync to reconnect Gmail':syncedTxt(syncMeta.at));
+      return;
     }
     let gAt=syncMeta.gmailAt||null;
     if(useGoogle()&&gm.hasToken()){
@@ -767,11 +819,13 @@ async function sync(){
       if(!partial)gAt=started; // else retry the unread ones next time
     }
     if(found.length){status('Saving…');prog(.8);await saveRows(found)}
-    const now=Date.now();syncMeta={at:now,by:'page',inbox:newest,gmailAt:gAt};await db.doc('meta/sync').set(syncMeta);
-    allRows.push(...found);applyYear();
+    if(found.length){applyYear();render()}
+    const now=Date.now(), next={at:now,by:'page',inbox:newest,gmailAt:gAt};
+    await db.doc('meta/sync').set(next);
+    syncMeta=next;
     status(`${found.length?`${found.length} new · `:''}${syncedTxt(now)}`);
-    render();
-    if(!useGoogle())await syncDues(true);else if(dues._dirty){delete dues._dirty;await db.doc('meta/dues').set(dues);render()}
+
+    if(!useGoogle())await syncDues(!background||seen>0);else if(dues._dirty){delete dues._dirty;await db.doc('meta/dues').set(dues);render()}
     gmailState();
     if(useGoogle()&&!gm.hasToken())status('Tap Sync to read new Gmail alerts');
   }catch(err){console.error(err);status(err.code==='expired'?err.message:"Couldn't finish syncing. Your saved data is safe. Tap Sync to try again.")}
@@ -815,7 +869,7 @@ let salScope='month';
 function salView(){
   const v=SAL, h=prefs.salaryHist||{}, ks=Object.keys(h).filter(k=>k!=='0000-01').sort(), last=ks[ks.length-1];
   $('salamt').textContent=salSet()?inr(v):'Not set';
-  $('salnote').textContent=!salSet()?`Using ₹90,000 until you set it`:last?`since ${MN[+last.slice(5,7)-1]} ${last.slice(0,4)}`:'every month';
+  $('salnote').textContent=!salSet()?`Add salary to include it in income`:last?`since ${MN[+last.slice(5,7)-1]} ${last.slice(0,4)}`:'every month';
 }
 function salEdit(open){
   $('saled').hidden=!open;$('salview').hidden=open;
@@ -860,7 +914,7 @@ $('salscope').addEventListener('click',e=>{const b=e.target.closest('button[data
 $('precv').addEventListener('change',e=>{prefs.countReceived=e.target.checked;render();savePrefs()});
 $('pself').addEventListener('input',e=>{prefs.selfName=e.target.value.trim().slice(0,40);applyPrefs();render();savePrefs()});
 async function gmailState(){
-  if(useGoogle()){$('gstate').textContent=!prefs.gmail?'not connected yet.':gm.hasToken()?`${prefs.gmail}: connected with Google. New alerts are read when you open the app or tap Sync.`:`${prefs.gmail}: Google access has expired. Tap Sync to sign in again and read new alerts.`;return}
+  if(useGoogle()){$('gstate').textContent=!prefs.gmail?'not connected yet.':gm.hasToken()?`${prefs.gmail}: connected with Google. Checks every five minutes while open. Tap Sync to check now.`:`${prefs.gmail}: Google access has expired. Tap Sync to sign in again and read new alerts.`;return}
   const {count}=await sb.from('inbox').select('id',{count:'exact',head:true});
   const {data}=await sb.from('inbox').select('received_at').order('received_at',{ascending:false}).limit(1);
   $('gstate').textContent=(prefs.gmail?prefs.gmail+': ':'')+(count?`connected. ${count} emails received, latest ${new Date(data[0].received_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}.`:'not connected yet.');
@@ -897,7 +951,7 @@ $('restore').addEventListener('change',async e=>{
         const have=cur.exists&&Array.isArray(cur.data().rows)?cur.data().rows:[];
         const map=new Map(have.map(r=>[r.id,r]));let n=0;
         for(const r of x.data.rows)if(r&&r.id&&!map.has(r.id)&&typeof r.a==='number'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date||'')){map.set(r.id,r);n++}
-        if(n){await ref.set({rows:[...map.values()].sort((a,b)=>a.ts-b.ts)});added+=n;docsN++}
+        if(n){await mergeMonth(sb, x.path,[...map.values()]);added+=n;docsN++}
       }else if(x.path==='settings/prefs'&&cur.exists){
         const merged={...x.data,...cur.data()};for(const k of Object.keys(cur.data()))if((cur.data()[k]==null||cur.data()[k]==='')&&x.data[k]!=null)merged[k]=x.data[k];
         await ref.set(merged);docsN++;
@@ -1034,21 +1088,40 @@ $('reonb').addEventListener('click',openOnb);
 initTheme();
 try{const m=localStorage.getItem('ef-m');if(m!==null&&!isNaN(+m))sel=+m;const y=localStorage.getItem('ef-y');if(y&&!isNaN(+y))YEAR=+y}catch{}
 route();render();
-let started=false;
+let started=false, stopWatching;
 async function start(user){
   if(started)return;started=true;
   $('login').hidden=true;
   showUser(user);
   db=makeDb(user.id);
-  syncMeta=(await loadDb())||{};
+  $('sync').disabled=true;
+  const loaded=await loadDb();
+  if(!loaded){$('sync').disabled=true;return}
+  $('sync').disabled=false;
+  syncMeta=loaded;
+  stopWatching=watchAlerts(sb,user.id,{
+    ready:()=>$('onb').hidden && !!prefs.gmail,
+    google:useGoogle,
+    refresh:()=>sync(true),
+    offline:()=>status('Offline · showing saved data')
+  });
   if(+prefs.salary>0===false&&allRows.length)status('Set your monthly salary in More › Account.');
   gmailState().catch(()=>{});
   if(!prefs.gmail&&!prefs.onbSkipped){openOnb();return}
   if(!syncMeta.at||Date.now()-syncMeta.at>15*60e3)await sync();
   else syncDues();
 }
+if(demo){
+  db=sampleDb();
+  showUser({user_metadata:{name:'Demo account'}});
+  for(const id of ['sync','signout','msignout','gmail','f-backup'])$(id).hidden=true;
+  $('mvia').textContent=$('whovia').textContent='Sample data · changes reset on reload';
+  loadDb().then(()=>status('Demo · sample data'));
+}else{
 sb.auth.onAuthStateChange((ev,session)=>{
-  if(ev==='SIGNED_OUT'){gm.forgetToken();location.hash='';location.reload();return}
+  if(ev==='SIGNED_OUT'){stopWatching?.();gm.forgetToken();location.hash='';location.reload();return}
   if(session&&session.user)setTimeout(()=>start(session.user),0);
 });
 sb.auth.getSession().then(({data})=>{if(data.session)start(data.session.user);else{$('login').hidden=false;status('Signed out')}});
+
+}

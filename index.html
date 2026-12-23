@@ -13,8 +13,6 @@
 <title>Expense filer</title>
 <script>(function(){var t='system';try{t=localStorage.getItem('ef-theme')||'system'}catch(e){}var d=document.documentElement;if(t==='light'||t==='dark'||t==='comfort')d.setAttribute('data-theme',t);var c={dark:'#081d33',light:'#f2f6fa',comfort:'#f3ead6'};var e=t==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;document.querySelector('meta[name=theme-color]').setAttribute('content',c[e])})()</script>
 <meta name="claude:search" content="A personal expense tracker that reads bank and card alert emails and turns them into an itemised ledger in rupees. You filter by month or category, tick receipts as filed, and see spending against a monthly salary with profit or loss. Deep navy page with large figures, stacked monthly bars, a category donut, a category by month heatmap, a daily spend calendar, top merchants and payment methods, a budget per category with progress bars and pace markers, recurring charges, card due dates, a food delivery tracker, savings rate and month on month change, with CSV export, like a budgeting dashboard or spend tracker.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#081d33;--card:#0f2f52;--card2:#153a62;--line:#24496f;--ink:#ffffff;--mute:#a9c3dc;--sky:#8fd3ff;--pink:#ff5c8a;--good:#8fd3ff;--seq:#6aabf1;--onsky:#0a2540;--kbg:var(--bg);
 --c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#6f8aa6;--warn:#fbb315;--shadow:0 1px 0 rgba(255,255,255,.04) inset,0 10px 30px rgba(0,0,0,.25)}
@@ -498,6 +496,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/src/dashboard.css">
 </head>
 <body>
 <div id="login" class="login" hidden>
@@ -559,9 +558,10 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
     <button class="lnk" id="oskip">Skip, show my dashboard</button>
   </div>
 </div>
+<div class="mast"><div class="w"><a href="#home"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#3659ed"/><path d="M9 23v-6m8 6V11m8 12V7" stroke="white" stroke-linecap="round" stroke-width="4"/></svg>Expense Filer</a></div></div>
 <header class="bar">
   <div class="w top">
-    <div class="ttl"><h1><button class="mpick" id="mpick" aria-expanded="false" aria-controls="mpanel" aria-label="Change month">This month <span class="chev" aria-hidden="true">▾</span></button></h1><span id="status">Loading saved data…</span></div>
+    <div class="ttl"><h1><button class="mpick" id="mpick" aria-expanded="false" aria-controls="mpanel" aria-label="Change month">This month <span class="chev" aria-hidden="true">▾</span></button></h1><span id="status" role="status">Loading saved data…</span></div>
     <div class="hact"><button class="p icon" id="sync" aria-label="Sync inbox"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Sync</span></button>
     <button class="avatar" id="acctb" aria-haspopup="dialog" aria-expanded="false" aria-controls="acctm" aria-label="Account and appearance" hidden></button>
     </div>
@@ -577,8 +577,9 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <!-- HOME -->
   <div class="view" data-view="home">
     <div class="rollnote" id="rollnote" role="status" hidden></div>
+    <section class="card overview" id="overview"></section>
     <section class="card bw" id="bhome"></section>
-    <section class="card hero"><p class="finding" id="finding">Reading your bank and card alerts…</p></section>
+    <section class="card activity"><div class="ch"><h2>Recent transactions</h2><a href="#receipts">View all →</a></div><div id="recent"></div></section>
     <section class="card"><h2>Card dues</h2><p id="dueh" style="margin:0 0 6px"></p><div id="dues"></div></section>
   </div>
 
@@ -599,7 +600,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <div class="view" data-view="spend">
     <div class="g g-21">
       <section class="card">
-        <div class="ch"><h2>Monthly spend</h2><span class="s mute">Dashed line: <span class="salv">₹90,000</span> salary</span></div>
+        <div class="ch"><h2>Monthly spend</h2><span id="salLegend" class="s mute">Dashed line shows salary</span></div>
         <div id="mchart"></div>
         <div class="legend" id="mlegend"></div>
       </section>
@@ -626,7 +627,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <div class="view" data-view="receipts">
     <section class="card rcard">
       <div class="ch"><h2 id="lh">Receipts</h2><span class="s mute" id="lsum"></span></div>
-      <input type="search" id="q" placeholder="Search merchant or card" aria-label="Search merchant">
+      <input type="search" id="q" placeholder="Merchant, card, category or amount" aria-label="Search merchant, card, category or amount">
       <div class="chips">
         <label class="tog"><input type="checkbox" id="unf"><span>Not filed</span></label>
         <select id="fdir" aria-label="Type"><option value="">All types</option><option value="D">Debits</option><option value="C">Credits</option></select>
@@ -647,7 +648,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
       <div class="themepick" style="margin-bottom:18px"></div>
       <p class="mlabel">Your details</p>
       <div class="salbox">
-        <div class="salview" id="salview"><div><span class="s mute">Monthly salary</span><b id="salamt">₹90,000</b><span class="s mute" id="salnote"></span></div><button id="saledit">Edit</button></div>
+        <div class="salview" id="salview"><div><span class="s mute">Monthly salary</span><b id="salamt">Not set</b><span class="s mute" id="salnote"></span></div><button id="saledit">Edit</button></div>
         <div class="saled" id="saled" hidden>
           <label class="sall" for="psal">Monthly salary (₹)</label>
           <input type="number" id="psal" min="0" step="1000" inputmode="numeric" placeholder="e.g. 120000" autocomplete="off">
@@ -679,7 +680,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
     <details class="card fold" id="f-backup"><summary><h2>Backup and restore</h2></summary><div class="fb"><p class="s mute" style="margin:0 0 10px">Every change also keeps the previous version on the server. This downloads everything in your account as one file.</p>
       <button id="backup">Download backup (JSON)</button> <label class="filebtn"><input type="file" id="restore" accept=".json,application/json" hidden><span>Restore or import a backup</span></label> <span class="s mute" id="bkst"></span>
       <p class="s mute" style="margin:10px 0 0">Restoring only adds: it never removes or overwrites a transaction, budget or edit you already have.</p></div></details>
-    <footer id="foot" class="s mute">All amounts in INR. Salary <span class="salv">₹90,000</span> a month, change it in Account above. Data comes from the bank and card alert emails your Gmail sends here, so anything a bank didn't email about isn't included.</footer>
+    <footer id="foot" class="s mute">All amounts in INR. Salary <span class="salv">Not set</span> a month, change it in Account above. Data comes from the bank and card alert emails your Gmail sends here, so anything a bank didn't email about isn't included.</footer>
   </div>
 </main>
 
