@@ -2,7 +2,7 @@ import { watchAlerts } from './live.js';
 import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
-import { HALF, WHO, myPart, shareOf, usualWho, whoOf, whoTotals } from './who.js';
+import { HALF, WHO, myPart, shareOf, usualFor, usualWho, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import * as gm from './gmail.js';
@@ -394,8 +394,9 @@ function renderDues(){
 function csvRows(){
   return filteredReceipts(rows.filter(r=>inMonth(r,sel))).sort((a,b)=>a.ts-b.ts);
 }
-const forOf=r=>whoOf(marks[r.id],usualWho(prefs));
-const mine=r=>myPart(r,marks[r.id],usualWho(prefs));
+const usualOf=r=>usualFor(catOf(r),prefs);
+const forOf=r=>whoOf(marks[r.id],usualOf(r));
+const mine=r=>myPart(r,marks[r.id],usualOf(r));
 function filteredReceipts(list){
   const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,fw=$('fwho').value,u=$('unf').checked;
   return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(counted(r)&&forOf(r)===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
@@ -485,7 +486,7 @@ function render(){
   const pm=sel>1?MN[sel-2]:'';
   const label=sel===0?`Jan to ${MN[mc-1]} ${YEAR}`:`${MN[sel-1]} ${YEAR}`;
   const pl=st.net>=0;
-  const split=whoTotals(list.filter(counted),marks,usualWho(prefs));
+  const split=whoTotals(list.filter(counted),marks,usualOf);
   overview(list,st,label,split);whoCard(split);
   /* KPIs */
   const dl=(cur,old,lowerIsGood)=>{if(!prev||!old)return '';const p=(cur-old)/old*100,up=p>=0,good=lowerIsGood?!up:up;return `<span class="delta ${good?'gain':'loss'}">${up?'▲':'▼'} ${Math.abs(Math.round(p))}% vs ${pm}</span>`};
@@ -638,7 +639,7 @@ function dayLabel(d){
   return d===t?'Today':d===ys?'Yesterday':new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 }
 const whoChip=(r,name)=>{
-  const w=forOf(r),share=shareOf(marks[r.id],usualWho(prefs)),own=w==='Both'&&share!==HALF;
+  const w=forOf(r),share=shareOf(marks[r.id],usualOf(r)),own=w==='Both'&&share!==HALF;
   const opts=[['Me','Me'],['Both','Both, half each'],...(own?[['own',`Both, my share ${share}%`]]:[]),['ask','Both, set my share…'],['Her','Her']];
   return `<span class="cchip whochip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}${own?` ${share}%`:''}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${opts.map(([v,t])=>`<option value="${v}" ${v===(own?'own':w)?'selected':''}>${t}</option>`).join('')}</select></span>`};
 // Swap the label for a small box to type my percentage of this one expense.
@@ -652,7 +653,7 @@ function askShare(chip,id){
 function table(list,label){
   const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
-  const {paid:spent,mine:yours}=whoTotals(v.filter(counted),marks,usualWho(prefs));
+  const {paid:spent,mine:yours}=whoTotals(v.filter(counted),marks,usualOf);
   $('lh').textContent=`Receipts, ${label}`;
   $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} paid${yours!==spent?` · ${inr2(yours)} yours`:''}`:'';
   let last='',h='';
