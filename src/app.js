@@ -2,6 +2,7 @@ import { watchAlerts } from './live.js';
 import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
+import { WHO, myPart, splitMark, usualFor, usualWho, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import { PARSER, clean, num, parse } from './parse.js';
@@ -71,10 +72,10 @@ const catOf=r=>{if(marks[r.id]&&marks[r.id].cat)return marks[r.id].cat;let c=cat
 const isFiled=r=>!!(marks[r.id]&&marks[r.id].filed);
 const counted=r=>r.d==='D'&&!EXCL.has(catOf(r))&&catOf(r)!==INV;
 function stats(list,salAmt){
-  let spent=0,inv=0,inc=0,recv=0,cr=0,db_=0,unf=0;const cat={},flowD={},flowC={};
+  let spent=0,inv=0,inc=0,recv=0,cr=0,db_=0,unf=0;const cat={},myCat={},flowD={},flowC={};
   for(const r of list){
     const c=catOf(r);
-    if(r.d==='D'){db_+=r.a;flowD[c]=(flowD[c]||0)+r.a;if(c===INV)inv+=r.a;else if(!EXCL.has(c)){spent+=r.a;cat[c]=(cat[c]||0)+r.a}}
+    if(r.d==='D'){db_+=r.a;flowD[c]=(flowD[c]||0)+r.a;if(c===INV)inv+=r.a;else if(!EXCL.has(c)){spent+=r.a;cat[c]=(cat[c]||0)+r.a;myCat[c]=(myCat[c]||0)+mine(r)}}
     else{cr+=r.a;flowC[c]=(flowC[c]||0)+r.a;if(c==='Received from people'&&!prefs.countReceived)recv+=r.a;else if(!EXCL.has(c)&&c!=='Salary')inc+=r.a}
     if(!isFiled(r)&&!EXCL.has(c))unf++;
   }
@@ -82,7 +83,7 @@ function stats(list,salAmt){
   const money=n=>Math.round(n*100)/100;
   spent=money(spent);inv=money(inv);inc=money(inc);
   const income=money(salAmt+inc);
-  return {spent,inv,inc,recv,income,net:money(income-spent),left:money(income-spent-inv),cr,db:db_,cat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
+  return {spent,inv,inc,recv,income,net:money(income-spent),left:money(income-spent-inv),cr,db:db_,cat,myCat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
 }
 const inMonth=(r,m)=>m===0||+r.date.slice(5,7)===m;
 const monthsCovered=()=>{const now=new Date();return now.getFullYear()===YEAR?now.getMonth()+1:12};
@@ -128,7 +129,7 @@ function budget(st,mc){
   const FM=sel?bmodel(sel):null;
   let tb=0,ts=0,over=0;
   const rowsB=SPEND.map(c=>{
-    const b=sel?eff(c,sel):(+bud.cats[c]||0), ci=sel&&b?carryIn(c,sel):0, s=st.cat[c]||0, ov=sel&&hasOv(c,sel);
+    const b=sel?eff(c,sel):(+bud.cats[c]||0), ci=sel&&b?carryIn(c,sel):0, s=st.myCat[c]||0, ov=sel&&hasOv(c,sel);
     let B=0;if(sel)B=b+ci;else for(let m=1;m<=mc;m++)B+=eff(c,m);
     const fm=FM&&FM.cats.find(x=>x.c===c);let k,t;
     if(fm){k=fm.k;t=kTxt(fm,FM)} // same wording as the Home budget card
@@ -161,9 +162,9 @@ function budget(st,mc){
   $('bdot').hidden=!rowsB.some(r=>r.k==='over'||r.k==='warn'||r.k==='risk');
 }
 /* ---------- budget forecast ---------- */
-let mtot={};
+let mtot={}; // my share per month and category, which is what budgets count
 const ymOf=(y,m)=>`${y}-${pad(m)}`;
-function buildMonthTotals(){mtot={};for(const r of allRows)if(counted(r)){const k=r.date.slice(0,7)+'|'+catOf(r);mtot[k]=(mtot[k]||0)+r.a}}
+function buildMonthTotals(){mtot={};for(const r of allRows)if(counted(r)){const k=r.date.slice(0,7)+'|'+catOf(r);mtot[k]=(mtot[k]||0)+mine(r)}}
 function usual(c,m){ // median of the 3 months before month m of YEAR (crosses into last year)
   const v=[];for(let i=1;i<=3;i++){const d=new Date(YEAR,m-1-i,1);const k=ymOf(d.getFullYear(),d.getMonth()+1);if(d.getFullYear()<YEAR&&!allRows.some(r=>r.date.startsWith(k)))continue;v.push(mtot[k+'|'+c]||0)}
   if(!v.length)return 0;v.sort((a,b)=>a-b);return v[Math.floor(v.length/2)];
@@ -175,7 +176,7 @@ function bmodel(m){
   const st=stats(rows.filter(r=>inMonth(r,m)),salOf(m));
   const w=day>=10?.65:day>=5?.4:.2;
   const cats=SPEND.map(c=>{
-    const L=eff(c,m), ci=L?carryIn(c,m):0, B=L+ci, s=st.cat[c]||0, u=usual(c,m), lumpy=LUMPY.has(c), rate=lumpy?0:w*(s/day)+(1-w)*(u/dim), proj=s+rate*left; // one-off categories are not projected
+    const L=eff(c,m), ci=L?carryIn(c,m):0, B=L+ci, s=st.myCat[c]||0, u=usual(c,m), lumpy=LUMPY.has(c), rate=lumpy?0:w*(s/day)+(1-w)*(u/dim), proj=s+rate*left; // one-off categories are not projected
     let cross=null;if(B&&s<B&&rate>0&&left>0){const d=day+Math.ceil((B-s)/rate);if(d<=dim)cross=d}
     let k='idle';if(B){k=s>B?'over':lumpy&&s>=B*.9?'paid':proj>B*1.02?'risk':s>=B*.8?'warn':'ok'}else if(s)k='none';
     return {c,B,ci,s,u,proj,cross,k,p:B?s/B:0}});
@@ -234,7 +235,7 @@ function setBudget(c,v){
 }
 function fillAverages(){
   const mc=monthsCovered(), now=new Date(), full=now.getFullYear()===YEAR?Math.max(1,now.getMonth()):mc;
-  const t={};for(const r of rows)if(counted(r)&&+r.date.slice(5,7)<=full){const c=catOf(r);t[c]=(t[c]||0)+r.a}
+  const t={};for(const r of rows)if(counted(r)&&+r.date.slice(5,7)<=full){const c=catOf(r);t[c]=(t[c]||0)+mine(r)}
   let n=0;for(const c of SPEND)if(!bud.cats[c]&&t[c]){bud.cats[c]=Math.ceil(t[c]/full/500)*500;n++}
   saveBudgets();render();toast(n?`Filled ${n} budget${n>1?'s':''} from your ${full}-month average`:'No blank budgets to fill');
 }
@@ -366,12 +367,15 @@ function renderDues(){
 function csvRows(){
   return filteredReceipts(rows.filter(r=>inMonth(r,sel))).sort((a,b)=>a.ts-b.ts);
 }
+const usualOf=r=>usualFor(catOf(r),prefs);
+const forOf=r=>whoOf(marks[r.id],usualOf(r));
+const mine=r=>myPart(r,marks[r.id],usualOf(r));
 function filteredReceipts(list){
-  const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,u=$('unf').checked;
-  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
+  const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,fw=$('fwho').value,u=$('unf').checked;
+  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(counted(r)&&forOf(r)===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
 }
 function toCsv(list){const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
-  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No'].map(q).join(','))].join('\n')}
+  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed,For,My share (INR)',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No',...(counted(r)?[forOf(r),mine(r).toFixed(2)]:['',''])].map(q).join(','))].join('\n')}
 async function exportCsv(){
   const list=csvRows(),csv=toCsv(list),name=`expenses-${sel?ymKey(sel):YEAR}.csv`;
   saveFile(name,new Blob([csv],{type:'text/csv'}));$('expst').textContent=`${list.length} rows exported`;
@@ -407,11 +411,11 @@ function daysIn(){
   return isCurYr&&now.getMonth()+1===sel?now.getDate():n;
 }
 
-function overview(list,st,label){
+function overview(list,st,label,split){
   const bins=Array(sel?daysIn():monthsCovered()).fill(0);
   for(const row of list) if(counted(row)){
     const i=Number(sel?row.date.slice(8):row.date.slice(5,7))-1;
-    if(i>=0 && i<bins.length)bins[i]+=Math.round(row.a*100);
+    if(i>=0 && i<bins.length)bins[i]+=Math.round(mine(row)*100);
   }
   const max=Math.max(1,...bins);
   const bars=bins.map((v,i)=>{
@@ -421,9 +425,10 @@ function overview(list,st,label){
     return `<div data-tip="${esc(title)}"><i style="height:${v/max*100}%"></i><small>${tick?day:''}</small></div>`;
   }).join('');
   $('overview').innerHTML=`
-    <div class="ch"><h2>Total spending</h2><a href="#spend">Insights →</a></div>
-    <strong>${inr2(st.spent)}</strong>
-    <div class="hist" role="img" aria-label="${sel?'Daily':'Monthly'} spending for ${label}">${bars}</div>
+    <div class="ch"><h2>Your spending</h2><a href="#spend">Insights →</a></div>
+    <strong>${inr2(split.mine)}</strong>
+    ${split.hers?`<p class="paid">You paid ${inr2(split.paid)} in total. ${inr2(split.hers)} of it was her share.</p>`:''}
+    <div class="hist" role="img" aria-label="Your ${sel?'daily':'monthly'} spending for ${label}">${bars}</div>
     <div class="summary"><div>Income<b>${inr2(st.income)}</b></div><div>Invested<b>${inr2(st.inv)}</b></div><div>Available<b>${inr2(st.left)}</b></div></div>
     ${!st.sal?'<a href="#more">Add salary to income →</a>':''}`;
   $('recent').innerHTML=[...list].sort((a,b)=>b.ts-a.ts).slice(0,5).map(r=>{
@@ -432,6 +437,12 @@ function overview(list,st,label){
       <div><b>${esc(name)}</b><small>${esc(category)} · ${esc(dayLabel(r.date))}</small></div>
       <b class="${r.d==='C'?'gain':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div>`;
   }).join('')||`<p class="mute">No transactions in ${label}.</p>${!demo&&!prefs.gmail?'<a href="#more">Set up Gmail in More →</a>':''}`;
+}
+
+function whoCard(t){
+  const usual=usualWho(prefs);
+  $('whos').innerHTML=WHO.map(w=>`<button data-w="${w}" aria-label="${w}: ${inr2(t[w])} paid. Show these receipts">${w}<b>${inr2(t[w])}</b></button>`).join('');
+  $('whodef').innerHTML=WHO.map(w=>`<option ${w===usual?'selected':''}>${w}</option>`).join('');
 }
 
 function render(){
@@ -448,7 +459,8 @@ function render(){
   const pm=sel>1?MN[sel-2]:'';
   const label=sel===0?`Jan to ${MN[mc-1]} ${YEAR}`:`${MN[sel-1]} ${YEAR}`;
   const pl=st.net>=0;
-  overview(list,st,label);
+  const split=whoTotals(list.filter(counted),marks,usualOf);
+  overview(list,st,label,split);whoCard(split);
   /* KPIs */
   const dl=(cur,old,lowerIsGood)=>{if(!prev||!old)return '';const p=(cur-old)/old*100,up=p>=0,good=lowerIsGood?!up:up;return `<span class="delta ${good?'gain':'loss'}">${up?'▲':'▼'} ${Math.abs(Math.round(p))}% vs ${pm}</span>`};
   const m=s=>`<span class="delta mute">${esc(s)}</span>`;
@@ -568,7 +580,7 @@ function heat(order,mc){
   const tot=M.map((_,i)=>data.reduce((a,d)=>a+d.v[i],0));
   let h=`<thead><tr><th>Category</th>${M.map((n,i)=>`<th class="r ${sel===i+1?'sel':''}" data-m="${i+1}" tabindex="0" role="button">${n}</th>`).join('')}<th class="r">Total</th><th class="r">Per month</th><th class="r">Budget</th></tr></thead><tbody>`;
   for(const d of data){const mx=Math.max(...d.v),t=d.v.reduce((a,b)=>a+b,0);
-    h+=`<tr><th scope="row"><i class="sw" style="background:${col(d.c)}"></i>${esc(d.c)}</th>${d.v.map((v,i)=>`<td class="r c ${sel===i+1?'sel':''} ${avl(d.c,i+1)&&v>avl(d.c,i+1)?'ob':''}" style="--p:${v?Math.round(12+70*v/mx):0}%" data-tip="${tip(`${d.c} · ${M[i]}\n${inr(v)}${avl(d.c,i+1)?`\nBudget ${inr(avl(d.c,i+1))}${v>avl(d.c,i+1)?' · over by '+inr(v-avl(d.c,i+1)):''}`:''}`)}">${v?kfmt(v):'<span class="mute">·</span>'}</td>`).join('')}<td class="r"><b>${kfmt(t)}</b></td><td class="r mute">${kfmt(t/mc)}</td><td class="r">${bud.cats[d.c]?kfmt(bud.cats[d.c]):'<span class="mute">–</span>'}</td></tr>`}
+    h+=`<tr><th scope="row"><i class="sw" style="background:${col(d.c)}"></i>${esc(d.c)}</th>${d.v.map((v,i)=>{const B=avl(d.c,i+1),my=mtot[ymOf(YEAR,i+1)+'|'+d.c]||0;return `<td class="r c ${sel===i+1?'sel':''} ${B&&my>B?'ob':''}" style="--p:${v?Math.round(12+70*v/mx):0}%" data-tip="${tip(`${d.c} · ${M[i]}\n${inr(v)}${B?`\nYour share ${inr(my)} of ${inr(B)} budget${my>B?' · over by '+inr(my-B):''}`:''}`)}">${v?kfmt(v):'<span class="mute">·</span>'}</td>`}).join('')}<td class="r"><b>${kfmt(t)}</b></td><td class="r mute">${kfmt(t/mc)}</td><td class="r">${bud.cats[d.c]?kfmt(bud.cats[d.c]):'<span class="mute">–</span>'}</td></tr>`}
   const all=tot.reduce((a,b)=>a+b,0);
   h+=`</tbody><tfoot><tr><th>Total</th>${tot.map((v,i)=>`<td class="r ${v>salOf(i+1)?'loss':''}">${kfmt(v)}</td>`).join('')}<td class="r">${kfmt(all)}</td><td class="r">${kfmt(all/mc)}</td><td class="r">${(()=>{const b=SPEND.reduce((a,c)=>a+(+bud.cats[c]||0),0);return b?kfmt(b):'–'})()}</td></tr></tfoot>`;
   $('heat').innerHTML=h;
@@ -599,20 +611,27 @@ function dayLabel(d){
   const n=new Date(),t=`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`,y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1),ys=`${y.getFullYear()}-${pad(y.getMonth()+1)}-${pad(y.getDate())}`;
   return d===t?'Today':d===ys?'Yesterday':new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 }
+const whoChip=(r,name)=>{
+  const w=forOf(r);
+  return `<span class="cchip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${WHO.map(x=>`<option ${x===w?'selected':''}>${x}</option>`).join('')}</select></span>`};
+let split=null; // the receipt being split: {id, a, mine, hers}, kept here so a background sync can't wipe it
+const splitBox=(who,v,a)=>`<label>${who==='mine'?'Mine':'Hers'} ₹<input type="number" data-part="${who}" min="0" max="${a}" step="0.01" inputmode="decimal" required value="${v}"></label>`;
+const splitForm=s=>`<form class="split">${splitBox('mine',s.mine,s.a)}${splitBox('hers',s.hers,s.a)}<button class="p">Save</button><button type="button" data-nosplit>Cancel</button></form>`;
 function table(list,label){
   const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
-  const spent=v.reduce((a,r)=>a+(counted(r)?r.a:0),0);
+  const {paid:spent,mine:yours}=whoTotals(v.filter(counted),marks,usualOf);
   $('lh').textContent=`Receipts, ${label}`;
-  $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} spent`:'';
+  $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} paid${yours!==spent?` · ${inr2(yours)} yours`:''}`:'';
   let last='',h='';
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
-    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span><span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div></div>`;
+    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b>${counted(r)?`${forOf(r)==='Me'?'':`<small class="mute">yours ${inr2(mine(r))}</small>`}<button class="splitb" data-split aria-label="Split ${esc(name)}">Split</button>`:''}</div>${split?.id===r.id?splitForm(split):''}</div>`;
   }
-  const filtered=v.length!==list.length;
+  const filtered=v.length!==list.length, part=document.activeElement?.dataset?.part;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
+  if(part)$('tb').querySelector(`[data-part=${part}]`)?.focus();
   $('more').style.display=v.length>shown?'':'none';
 }
 
@@ -627,12 +646,14 @@ for(const id of ['mchart','heat']){
   $(id).addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const b=e.target.closest('[data-m]');if(b){e.preventDefault();pick(sel===+b.dataset.m?0:+b.dataset.m)}}});
 }
 let filterFrame;
-['q','fcat','fdir','unf'].forEach(id=>$(id).addEventListener('input',()=>{
+['q','fcat','fdir','fwho','unf'].forEach(id=>$(id).addEventListener('input',()=>{
   shown=200;
   cancelAnimationFrame(filterFrame);
   filterFrame=requestAnimationFrame(()=>table(rows.filter(r=>inMonth(r,sel)),sel?MN[sel-1]+' '+YEAR:'Jan to '+MN[monthsCovered()-1]+' '+YEAR));
 }));
-$('tb').addEventListener('click',e=>{if(e.target.id!=='clearf')return;$('q').value='';$('fcat').value='';$('fdir').value='';$('unf').checked=false;shown=200;render()});
+$('tb').addEventListener('click',e=>{if(e.target.id!=='clearf')return;$('q').value='';$('fcat').value='';$('fdir').value='';$('fwho').value='';$('unf').checked=false;shown=200;render()});
+$('whodef').addEventListener('change',e=>{prefs.whoDefault=e.target.value;render();if(db)db.doc('settings/prefs').set(prefs).catch(err=>status('Could not save that change: '+(err.code||err.message)))});
+$('whos').addEventListener('click',e=>{const b=e.target.closest('button[data-w]');if(!b)return;$('q').value='';$('fcat').value='';$('fdir').value='';$('fwho').value=b.dataset.w;$('unf').checked=false;shown=200;render();location.hash='#receipts'});
 $('topseg').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;for(const x of $('topseg').children)x.setAttribute('aria-pressed',String(x===b));$('big').hidden=b.dataset.v!=='pay';$('merch').hidden=b.dataset.v!=='mer'});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-step]');if(!b)return;const c=b.dataset.c,i=$('brows').querySelector(`input[data-c="${CSS.escape(c)}"]`);const v=Math.max(0,(Math.round(+i.value||0))+(+b.dataset.step));setBudget(c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('brows').addEventListener('change',e=>{const i=e.target.closest('input[data-c]');if(!i)return;const v=Math.max(0,Math.round(+i.value||0));setBudget(i.dataset.c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
@@ -662,12 +683,33 @@ $('rulelist').addEventListener('click',async e=>{const b=e.target.closest('butto
 $('bscope').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(b){bscope=b.dataset.s;render()}});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-reset]');if(!b||!sel)return;e.preventDefault();const o=bud.months[ymKey(sel)];if(o)delete o[b.dataset.reset];$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('moreb').addEventListener('click',()=>{shown+=200;render()});
-$('tb').addEventListener('change',async e=>{
-  const el=e.target,tr=el.closest('[data-id]');if(!tr)return;const id=tr.dataset.id;
-  const m={...(marks[id]||{})};if(el.dataset.k==='filed')m.filed=el.checked;else m.cat=el.value;
+async function saveMark(id,m){
   marks[id]=m;render();
   if(db){try{await db.doc('marks/'+id).set(m)}catch(err){status('Could not save that change: '+(err.code||err.message))}}
+}
+$('tb').addEventListener('change',e=>{
+  const el=e.target,id=el.closest('[data-id]')?.dataset.id;if(!id||!el.dataset.k)return;
+  const m={...(marks[id]||{})};
+  if(el.dataset.k==='filed')m.filed=el.checked;
+  else if(el.dataset.k==='who'){m.who=el.value;delete m.mine}
+  else m.cat=el.value;
+  saveMark(id,m);
 });
+$('tb').addEventListener('click',e=>{
+  if(e.target.closest('[data-nosplit]')){split=null;render();return}
+  if(!e.target.closest('[data-split]'))return;
+  const id=e.target.closest('[data-id]').dataset.id,r=rows.find(x=>x.id===id),m=mine(r);
+  split={id,a:r.a,mine:m,hers:Math.round((r.a-m)*100)/100};render();
+  $('tb').querySelector('[data-part=mine]').select();
+});
+$('tb').addEventListener('input',e=>{
+  const p=e.target.dataset.part;if(!p)return;
+  const o=p==='mine'?'hers':'mine',v=e.target.value;
+  split[p]=v;split[o]=v===''?'':Math.round((split.a-v)*100)/100; // the other box takes the rest
+  $('tb').querySelector(`[data-part=${o}]`).value=split[o];
+});
+$('tb').addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.dataset.part){split=null;render()}});
+$('tb').addEventListener('submit',e=>{e.preventDefault();const {id,a,mine:m}=split;split=null;saveMark(id,splitMark(marks[id],a,+m))});
 {const T=$('tip');
 let tt=null;
 const showTip=e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t||!t.dataset.tip){T.hidden=true;return}
