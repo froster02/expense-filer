@@ -28,6 +28,14 @@ header.bar h1{font-size:clamp(21px,3vw,28px);letter-spacing:-.035em}
 .whos b{color:var(--ink);font-size:clamp(15px,1.8vw,21px);letter-spacing:-.025em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .whodef{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
 .whonote{margin:8px 0 0}
+.owed{margin:6px 0 12px;font-size:clamp(22px,3vw,30px);font-weight:700;letter-spacing:-.03em}
+.hand{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;color:var(--ink)}
+.hand::backdrop{background:#0008}
+.hand h2{margin-bottom:14px}
+.handsplit{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.owefrom{margin-top:12px}
+.hand .setg select{min-height:46px;width:100%}
+.hand [hidden],.owefrom [hidden]{display:none!important}
 .overview .paid{margin:4px 0 0;font-size:14px;color:#eff3ff}
 .ri .ra small{display:block;font-size:12px}
 .splitb{min-height:32px;margin-top:4px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;color:var(--sky)}

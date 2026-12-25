@@ -3,6 +3,7 @@ import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
 import { WHO, myPart, splitMark, usualFor, usualWho, whoOf, whoTotals } from './who.js';
+import { SETTLE, effect, fromHer, total, useCash } from './shared.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import { merchantCat } from './categories.js';
@@ -12,9 +13,9 @@ import { initTheme } from './theme.js';
 
 let SAL=0, YEAR=new Date().getFullYear(), SELF=/(?!)/;
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const EXCL=new Set(['Card bill payment','Self transfer','Card credit']);
+const EXCL=new Set(['Card bill payment','Self transfer','Card credit',SETTLE]);
 const INV='Investments';
-const CATS=['Food delivery','Groceries','Eating out','Shopping','Travel','Fuel','Subscriptions','Bills & utilities','Health & fitness','Rent & home','Cash withdrawal','Sent to people',INV,'Card bill payment','Self transfer','Other','Salary','Received from people','Cashback & refunds','Interest & dividends','Card credit','Other income'];
+const CATS=['Food delivery','Groceries','Eating out','Shopping','Travel','Fuel','Subscriptions','Bills & utilities','Health & fitness','Rent & home','Cash withdrawal','Sent to people',INV,'Card bill payment','Self transfer',SETTLE,'Other','Salary','Received from people','Cashback & refunds','Interest & dividends','Card credit','Other income'];
 
 let allRows=[], rows=[], marks={}, sel=new Date().getMonth()+1, shown=200, db=null, busy=false;
 const $=id=>document.getElementById(id);
@@ -47,20 +48,23 @@ function istDate(iso){const d=new Date(new Date(iso).getTime()+5.5*3600e3);retur
 /* ---------- data ---------- */
 const catOf=r=>{if(marks[r.id]&&marks[r.id].cat)return marks[r.id].cat;let c=catCache.get(r.id);if(c===undefined){c=baseCat(r);catCache.set(r.id,c)}return c};
 const isFiled=r=>!!(marks[r.id]&&marks[r.id].filed);
-const counted=r=>r.d==='D'&&!EXCL.has(catOf(r))&&catOf(r)!==INV;
+const spending=r=>r.d==='D'&&!EXCL.has(catOf(r))&&catOf(r)!==INV; // an expense, whoever paid it
+const counted=r=>spending(r)&&!fromHer(r); // an expense that left my account
 function stats(list,salAmt){
-  let spent=0,inv=0,inc=0,recv=0,cr=0,db_=0,unf=0;const cat={},myCat={},flowD={},flowC={};
+  let spent=0,inv=0,inc=0,recv=0,cr=0,db_=0,unf=0,settled=0;const cat={},myCat={},flowD={},flowC={};
   for(const r of list){
     const c=catOf(r);
+    if(!isFiled(r)&&!EXCL.has(c))unf++;
+    if(c===SETTLE)settled+=fromHer(r)?r.a:-r.a;
+    if(r.by==='Her'){if(spending(r))myCat[c]=(myCat[c]||0)+mine(r);continue} // my share counts, but no money left my account
     if(r.d==='D'){db_+=r.a;flowD[c]=(flowD[c]||0)+r.a;if(c===INV)inv+=r.a;else if(!EXCL.has(c)){spent+=r.a;cat[c]=(cat[c]||0)+r.a;myCat[c]=(myCat[c]||0)+mine(r)}}
     else{cr+=r.a;flowC[c]=(flowC[c]||0)+r.a;if(c==='Received from people'&&!prefs.countReceived)recv+=r.a;else if(!EXCL.has(c)&&c!=='Salary')inc+=r.a}
-    if(!isFiled(r)&&!EXCL.has(c))unf++;
   }
   // Round at the currency boundary before calculating balances and rates.
   const money=n=>Math.round(n*100)/100;
   spent=money(spent);inv=money(inv);inc=money(inc);
   const income=money(salAmt+inc);
-  return {spent,inv,inc,recv,income,net:money(income-spent),left:money(income-spent-inv),cr,db:db_,cat,myCat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
+  return {spent,inv,inc,recv,income,net:money(income-spent),left:money(income-spent-inv+settled),cr,db:db_,cat,myCat,flowD,flowC,unf,sal:salAmt,pct:salAmt?spent/salAmt*100:0};
 }
 const inMonth=(r,m)=>m===0||+r.date.slice(5,7)===m;
 const monthsCovered=()=>{const now=new Date();return now.getFullYear()===YEAR?now.getMonth()+1:12};
@@ -141,7 +145,7 @@ function budget(st,mc){
 /* ---------- budget forecast ---------- */
 let mtot={}; // my share per month and category, which is what budgets count
 const ymOf=(y,m)=>`${y}-${pad(m)}`;
-function buildMonthTotals(){mtot={};for(const r of allRows)if(counted(r)){const k=r.date.slice(0,7)+'|'+catOf(r);mtot[k]=(mtot[k]||0)+mine(r)}}
+function buildMonthTotals(){mtot={};for(const r of allRows)if(spending(r)){const k=r.date.slice(0,7)+'|'+catOf(r);mtot[k]=(mtot[k]||0)+mine(r)}}
 function usual(c,m){ // median of the 3 months before month m of YEAR (crosses into last year)
   const v=[];for(let i=1;i<=3;i++){const d=new Date(YEAR,m-1-i,1);const k=ymOf(d.getFullYear(),d.getMonth()+1);if(d.getFullYear()<YEAR&&!allRows.some(r=>r.date.startsWith(k)))continue;v.push(mtot[k+'|'+c]||0)}
   if(!v.length)return 0;v.sort((a,b)=>a-b);return v[Math.floor(v.length/2)];
@@ -210,7 +214,7 @@ function setBudget(c,v){
 }
 function fillAverages(){
   const mc=monthsCovered(), now=new Date(), full=now.getFullYear()===YEAR?Math.max(1,now.getMonth()):mc;
-  const t={};for(const r of rows)if(counted(r)&&+r.date.slice(5,7)<=full){const c=catOf(r);t[c]=(t[c]||0)+mine(r)}
+  const t={};for(const r of rows)if(spending(r)&&+r.date.slice(5,7)<=full){const c=catOf(r);t[c]=(t[c]||0)+mine(r)}
   let n=0;for(const c of SPEND)if(!bud.cats[c]&&t[c]){bud.cats[c]=Math.ceil(t[c]/full/500)*500;n++}
   saveBudgets();render();toast(n?`Filled ${n} budget${n>1?'s':''} from your ${full}-month average`:'No blank budgets to fill');
 }
@@ -218,7 +222,7 @@ function fillAverages(){
 let rules={}, prefs={savingsGoal:30,salary:null,selfName:'',countReceived:false}, dues={items:[],at:0}, catCache=new Map();
 const mkey=s=>String(s||'Unknown').replace(/[\s\d]+$/,'').replace(/\s+/g,' ').trim().toUpperCase()||'UNKNOWN';
 const rkey=k=>k.replace(/[^A-Z0-9]+/g,'_').slice(0,120)||'UNKNOWN';
-const baseCat=r=>{const ru=rules[rkey(mkey(r.mer))];if(ru&&ru.d===r.d)return ru.cat;if(r.cat==='Other')return categorise({d:r.d,mer:r.mer||'',vpa:r.vpa||''});return r.cat};
+const baseCat=r=>{if(r.hand)return r.cat;const ru=rules[rkey(mkey(r.mer))];if(ru&&ru.d===r.d)return ru.cat;if(r.cat==='Other')return categorise({d:r.d,mer:r.mer||'',vpa:r.vpa||''});return r.cat};
 
 function tidyUp(){
   const o={};for(const r of rows)if(r.d==='D'&&catOf(r)==='Other'&&!(marks[r.id]&&marks[r.id].cat)){const k=mkey(r.mer);const x=o[k]??={k,name:r.mer||'Unknown',v:0,n:0};x.v+=r.a;x.n++}
@@ -235,7 +239,7 @@ function recurring(){
   const g={};
   const RECAT=new Set(['Subscriptions','Bills & utilities','Rent & home',INV,'Health & fitness','Sent to people','Other']);
   const from=`${YEAR-1}-10`,to=`${YEAR}-13`; // three earlier months, so January isn't empty
-  for(const r of allRows){if(r.d!=='D'||r.date<from||r.date>to)continue;const c=catOf(r);if(!RECAT.has(c))continue;const k=mkey(r.mer);(g[k]??=[]).push(r)}
+  for(const r of allRows){if(r.d!=='D'||fromHer(r)||r.date<from||r.date>to)continue;const c=catOf(r);if(!RECAT.has(c))continue;const k=mkey(r.mer);(g[k]??=[]).push(r)}
   const now=new Date(), out=[];
   for(const list of Object.values(g)){
     const ms=new Set(list.map(r=>r.date.slice(0,7)));if(ms.size<3)continue;
@@ -257,7 +261,7 @@ const APPS=[['Swiggy',/swiggy(?! ?instamart)/],['Instamart',/instamart/],['Zomat
 const appOf=r=>{const s=((r.mer||'')+' '+(r.vpa||'')).toLowerCase();for(const [n,re] of APPS)if(re.test(s))return n;return null};
 function food(mc){
   const by={},mon=MN.slice(0,mc).map(()=>({})),list=[];
-  for(const r of rows){if(r.d!=='D'||EXCL.has(catOf(r)))continue;const a=appOf(r);if(!a)continue;mon[+r.date.slice(5,7)-1][a]=(mon[+r.date.slice(5,7)-1][a]||0)+r.a;if(inMonth(r,sel))list.push([a,r])}
+  for(const r of rows){if(!counted(r))continue;const a=appOf(r);if(!a)continue;mon[+r.date.slice(5,7)-1][a]=(mon[+r.date.slice(5,7)-1][a]||0)+r.a;if(inMonth(r,sel))list.push([a,r])}
   for(const [a,r] of list){const o=by[a]??={v:0,n:0};o.v+=r.a;o.n++}
   const days=Math.max(1,daysIn()), wk=days/7, tot=list.reduce((s,[,r])=>s+r.a,0), n=list.length;
   const names=APPS.map(x=>x[0]).filter(a=>mon.some(m=>m[a]));
@@ -348,10 +352,10 @@ const forOf=r=>whoOf(marks[r.id],usualOf(r));
 const mine=r=>myPart(r,marks[r.id],usualOf(r));
 function filteredReceipts(list){
   const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,fw=$('fwho').value,u=$('unf').checked;
-  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(counted(r)&&forOf(r)===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
+  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(spending(r)&&forOf(r)===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
 }
 function toCsv(list){const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
-  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed,For,My share (INR)',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No',...(counted(r)?[forOf(r),mine(r).toFixed(2)]:['',''])].map(q).join(','))].join('\n')}
+  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed,For,My share (INR)',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No',...(spending(r)?[forOf(r),mine(r).toFixed(2)]:['',''])].map(q).join(','))].join('\n')}
 async function exportCsv(){
   const list=csvRows(),csv=toCsv(list),name=`expenses-${sel?ymKey(sel):YEAR}.csv`;
   saveFile(name,new Blob([csv],{type:'text/csv'}));$('expst').textContent=`${list.length} rows exported`;
@@ -387,9 +391,11 @@ function daysIn(){
   return isCurYr&&now.getMonth()+1===sel?now.getDate():n;
 }
 
+const sign=r=>r.d==='C'?'+':r.by==='Her'?'':'−';
 function overview(list,st,label,split){
+  const her=whoTotals(list.filter(r=>spending(r)&&fromHer(r)),marks,usualOf);
   const bins=Array(sel?daysIn():monthsCovered()).fill(0);
-  for(const row of list) if(counted(row)){
+  for(const row of list) if(spending(row)){
     const i=Number(sel?row.date.slice(8):row.date.slice(5,7))-1;
     if(i>=0 && i<bins.length)bins[i]+=Math.round(mine(row)*100);
   }
@@ -402,8 +408,9 @@ function overview(list,st,label,split){
   }).join('');
   $('overview').innerHTML=`
     <div class="ch"><h2>Your spending</h2><a href="#spend">Insights →</a></div>
-    <strong>${inr2(split.mine)}</strong>
+    <strong>${inr2(split.mine+her.mine)}</strong>
     ${split.hers?`<p class="paid">You paid ${inr2(split.paid)} in total. ${inr2(split.hers)} of it was her share.</p>`:''}
+    ${her.paid?`<p class="paid">She paid ${inr2(her.paid)}. ${inr2(her.mine)} of it was your share.</p>`:''}
     <div class="hist" role="img" aria-label="Your ${sel?'daily':'monthly'} spending for ${label}">${bars}</div>
     <div class="summary"><div>Income<b>${inr2(st.income)}</b></div><div>Invested<b>${inr2(st.inv)}</b></div><div>Available<b>${inr2(st.left)}</b></div></div>
     ${!st.sal?'<a href="#more">Add salary to income →</a>':''}`;
@@ -411,7 +418,7 @@ function overview(list,st,label,split){
     const name=nm(r.mer)||'Unknown', category=catOf(r);
     return `<div class="transaction"><span style="--accent:${col(category)}">${esc(name[0].toUpperCase())}</span>
       <div><b>${esc(name)}</b><small>${esc(category)} · ${esc(dayLabel(r.date))}</small></div>
-      <b class="${r.d==='C'?'gain':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div>`;
+      <b class="${r.d==='C'?'gain':''}">${sign(r)}${inr2(r.a)}</b></div>`;
   }).join('')||`<p class="mute">No transactions in ${label}.</p>${!demo&&!prefs.gmail?'<a href="#more">Set up Gmail in More →</a>':''}`;
 }
 
@@ -423,7 +430,7 @@ function whoCard(t){
 
 function render(){
   SAL=salOf(curMonth());for(const el of document.querySelectorAll('.salv'))el.textContent=inr(SAL);salView();
-  catCache.clear();buildMonthTotals();matchPayments();
+  catCache.clear();useCash(allRows,r=>!r.hand&&r.d==='D'&&catOf(r)==='Cash withdrawal');buildMonthTotals();matchPayments();
   const mc=monthsCovered();
   const order=assignColors();
   requestAnimationFrame(()=>{const b=$('months').querySelector('[aria-pressed=true]');if(b)b.scrollIntoView({block:'nearest',inline:'center'})});
@@ -492,11 +499,12 @@ function render(){
 
   /* flow */
   const fl=[...Object.entries(st.flowC).map(([c,v])=>['C',c,v]),...Object.entries(st.flowD).map(([c,v])=>['D',c,v])].sort((a,b)=>b[2]-a[2]);
-  $('flowsum').innerHTML=`Total credits <b class="gain">${inr(st.cr)}</b> · total debits <b class="loss">${inr(st.db)}</b> <span class="mute s">(bank alerts, before excluding transfers)</span>`;
+  $('flowsum').innerHTML=`Total credits <b class="gain">${inr(st.cr)}</b> · total debits <b class="loss">${inr(st.db)}</b> <span class="mute s">(bank alerts and entries you added, before excluding transfers)</span>`;
   $('flow').innerHTML=hbars(fl.map(([d,c,v])=>({k:(d==='C'?'+ ':'− ')+c,v,c:d==='C'?'var(--good)':'var(--pink)',cls:EXCL.has(c)?'ex':'',tip:`${d==='C'?'Credit':'Debit'} · ${c}\n${inr(v)}${EXCL.has(c)?'\nLeft out of spend and income':''}`})),x=>inr(x.v));
-  $('rules').innerHTML=`<b>How "saved" is worked out</b><br>Income = ${inr(SAL)} salary a month + real credits (refunds, cashback, dividends${prefs.countReceived?', money from people':''}).${prefs.countReceived?'':' Money received from people is shown but not counted as income, since it is usually paying you back. Change that in More › Account.'} Spend = every card or account debit except card bill payments (the card spends are already counted), transfers between your own accounts, and investments. Faded rows are left out of both. Any actual salary credit is ignored so it isn't counted twice. Change a row's category below and the numbers update.`;
+  $('rules').innerHTML=`<b>How "saved" is worked out</b><br>Income = ${inr(SAL)} salary a month + real credits (refunds, cashback, dividends${prefs.countReceived?', money from people':''}).${prefs.countReceived?'':' Money received from people is shown but not counted as income, since it is usually paying you back. Change that in More › Account.'} Spend = every card or account debit except card bill payments (the card spends are already counted), transfers between your own accounts, money you and your girlfriend settle, and investments. Faded rows are left out of both. Any actual salary credit is ignored so it isn't counted twice. Change a row's category below and the numbers update.`;
 
   });
+  guard('shared',sharedView);
   guard('receipts',()=>{
   const cv=$('fcat').value;$('fcat').innerHTML='<option value="">All categories</option>'+CATS.map(c=>`<option ${c===cv?'selected':''}>${esc(c)}</option>`).join('');
   table(list,label);
@@ -596,14 +604,14 @@ const splitForm=s=>`<form class="split">${splitBox('mine',s.mine,s.a)}${splitBox
 function table(list,label){
   const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
-  const {paid:spent,mine:yours}=whoTotals(v.filter(counted),marks,usualOf);
+  const {paid:spent}=whoTotals(v.filter(counted),marks,usualOf),{mine:yours}=whoTotals(v.filter(spending),marks,usualOf);
   $('lh').textContent=`Receipts, ${label}`;
   $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} paid${yours!==spent?` · ${inr2(yours)} yours`:''}`:'';
   let last='',h='';
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
-    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b>${counted(r)?`${forOf(r)==='Me'?'':`<small class="mute">yours ${inr2(mine(r))}</small>`}<button class="splitb" data-split aria-label="Split ${esc(name)}">Split</button>`:''}</div>${split?.id===r.id?splitForm(split):''}</div>`;
+    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${spending(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${spending(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span>${r.hand?`<button class="lnk" data-edit aria-label="Edit ${esc(name)}">Edit</button>`:''}</span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${sign(r)}${inr2(r.a)}</b>${r.full!=null?`<small class="mute">left of ${inr2(r.full)}</small>`:''}${spending(r)?`${forOf(r)==='Me'?'':`<small class="mute">yours ${inr2(mine(r))}</small>`}<button class="splitb" data-split aria-label="Split ${esc(name)}">Split</button>`:''}</div>${split?.id===r.id?splitForm(split):''}</div>`;
   }
   const filtered=v.length!==list.length, part=document.activeElement?.dataset?.part;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
@@ -696,8 +704,81 @@ document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')showTip(e
 document.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'){showTip(e);clearTimeout(tt);tt=setTimeout(()=>T.hidden=true,2600)}});
 addEventListener('scroll',()=>{if(!T.hidden)T.hidden=true},{passive:true});
 document.addEventListener('pointerleave',()=>T.hidden=true);}
+/* ---------- expenses added by hand, and who owes whom ---------- */
+const today=()=>{const d=new Date();return `${ymOf(d.getFullYear(),d.getMonth()+1)}-${pad(d.getDate())}`};
+const effectOf=r=>effect(r,marks[r.id],usualOf(r),catOf(r));
+// Entries typed in and Settle up rows always count. Bank expenses count from the date chosen, and cash withdrawn
+// isn't a shared expense until it is labelled.
+const inBalance=r=>catOf(r)===SETTLE||spending(r)&&(r.hand||!!prefs.oweSince&&r.date>=prefs.oweSince&&(catOf(r)!=='Cash withdrawal'||!!marks[r.id]?.who));
+let owed=0;
+function sharedView(){
+  const list=allRows.filter(inBalance).map(r=>({r,e:effectOf(r)})).filter(x=>x.e).sort((a,b)=>a.r.date<b.r.date?1:a.r.date>b.r.date?-1:b.r.ts-a.r.ts);
+  owed=total(list.map(x=>x.e));
+  $('owed').textContent=owed>0?`She owes you ${inr2(owed)}`:owed<0?`You owe her ${inr2(-owed)}`:list.length?"You're settled up":'Nothing to settle yet';
+  $('settle').hidden=!owed;
+  $('owestart').hidden=!!prefs.oweSince;$('owefrom').hidden=!prefs.oweSince;
+  if(document.activeElement!==$('owesince')){$('owesince').max=today();$('owesince').value=prefs.oweSince||''}
+  $('oweh').textContent=list.length>50?`Latest 50 of ${list.length}`:'';
+  $('owelist').innerHTML=list.slice(0,50).map(({r,e})=>`<div class="li" data-id="${esc(r.id)}"><div><b>${esc(nm(r.mer))}</b><span class="s mute">${esc(fmtD(r.date))} · ${catOf(r)===SETTLE?'Settle up':`${fromHer(r)?'she':'you'} paid ${inr2(r.a)}`}${r.hand?` · <button class="lnk" data-edit aria-label="Edit ${esc(nm(r.mer))}">Edit</button>`:''}</span></div><span class="n ${e>0?'gain':'loss'}">${e>0?'+':'−'}${inr2(Math.abs(e))}</span></div>`).join('')||'<p class="mute">Add an expense either of you paid for, and its split changes the balance.</p>';
+}
+$('owestart').addEventListener('click',()=>{prefs.oweSince=today();render();savePrefs()});
+$('owesince').addEventListener('change',e=>{prefs.oweSince=e.target.value;render();savePrefs()});
+
+let hand=null; // the entry open in the form: {id, old row if it is being edited, whether the split was typed}
+const HF=$('handf').elements;
+HF.cat.innerHTML=SPEND.filter(c=>c!=='Cash withdrawal').concat(SETTLE).map(c=>`<option>${esc(c)}</option>`).join('');
+const less=(a,b)=>Math.round((a-b)*100)/100;
+function handForm(old,preset={}){
+  hand={id:old?.id??'hand-'+crypto.randomUUID(),old,typed:!!old};
+  const v=old?{a:old.a,mer:old.mer,cat:catOf(old),by:old.by||'Me',date:old.date,mine:mine(old),hers:less(old.a,mine(old))}:{a:'',mer:'',cat:'Groceries',by:'Me',date:today(),mine:'',hers:'',...preset};
+  for(const k in v)HF[k].value=v[k];
+  HF.date.max=today();
+  $('handh').textContent=old?'Edit':v.cat===SETTLE?'Settle up':'Add an expense';$('handdel').hidden=!old;$('handerr').textContent='';
+  handSettle();$('hand').showModal();
+}
+function handSettle(){
+  const s=HF.cat.value===SETTLE;
+  $('handmer').hidden=$('handsplit').hidden=s;HF.mer.required=HF.mine.required=HF.hers.required=!s;$('handtip').hidden=!s;
+}
+$('handf').addEventListener('input',e=>{
+  const k=e.target.name,a=+HF.a.value;
+  if(k==='cat')handSettle();
+  if(k==='mine'||k==='hers'){hand.typed=true;const o=k==='mine'?'hers':'mine';HF[o].value=e.target.value===''?'':less(a,e.target.value)}
+  else if(k==='a'||k==='cat'&&!hand.typed){
+    HF.mine.value=!a?'':hand.typed?Math.min(+HF.mine.value,a):myPart({a},null,usualFor(HF.cat.value,prefs));
+    HF.hers.value=!a?'':less(a,HF.mine.value);
+  }
+});
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-hand]'))handForm(null);
+  else if(e.target.closest('[data-edit]')){const id=e.target.closest('[data-id]').dataset.id;handForm(allRows.find(r=>r.id===id))}
+});
+$('settle').addEventListener('click',()=>handForm(null,{cat:SETTLE,a:Math.abs(owed),by:owed>0?'Her':'Me'}));
+$('handcancel').addEventListener('click',()=>$('hand').close());
+async function handSave(work,done){ // the form stays open, with what was typed, until the change is stored
+  if(!db)return;
+  const btns=$('handf').querySelectorAll('button');for(const b of btns)b.disabled=true;
+  try{await work();$('hand').close();applyYear();render();toast(done)}
+  catch(err){$('handerr').textContent='Could not save: '+(err.code||err.message)}
+  finally{for(const b of btns)b.disabled=false}
+}
+$('handf').addEventListener('submit',e=>{
+  e.preventDefault();
+  const {id,old}=hand,a=less(HF.a.value,0),cat=HF.cat.value,by=HF.by.value,her=by==='Her',date=HF.date.value,s=cat===SETTLE;
+  const row={date,ts:Date.parse(date+'T12:00:00'),d:s&&her?'C':'D',a,mer:s?(her?'She paid you back':'You paid her back'):HF.mer.value.trim(),cat,by,via:her?'She paid':'Cash'};
+  const {cat:_,...rest}=marks[id]??{},mark=s?rest:splitMark(rest,a,+HF.mine.value); // the category lives on the row
+  handSave(async()=>{
+    await db.doc('marks/'+id).set(mark); // first, so a failure here leaves no entry behind
+    await db.doc('hand/'+id).set(row);
+    marks[id]=mark;allRows=allRows.filter(r=>r.id!==id).concat({...row,id,hand:true});
+  },old?'Saved':s?'Settled':'Expense added');
+});
+$('handdel').addEventListener('click',()=>{
+  const {id}=hand;
+  handSave(async()=>{await db.doc('hand/'+id).delete();allRows=allRows.filter(r=>r.id!==id);await db.doc('marks/'+id).delete();delete marks[id]},'Deleted');
+});
 /* ---------- tabs ---------- */
-const VIEWS=['home','budget','spend','receipts','more'];
+const VIEWS=['home','budget','spend','receipts','shared','more'];
 function route(){const h=location.hash.slice(1),v=VIEWS.includes(h)?h:'home';
   for(const el of document.querySelectorAll('.view'))el.classList.toggle('on',el.dataset.view===v);
   for(const a of document.querySelectorAll('#tabs a'))a.toggleAttribute('aria-current',a.dataset.t===v),a.dataset.t===v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');
@@ -750,9 +831,10 @@ $('yr').addEventListener('change',e=>{YEAR=+e.target.value;try{localStorage.setI
 async function loadDb(){
   const t=setTimeout(()=>status('Still loading saved data…'),10000);
   try{
-    const [ms,mk]=await Promise.all([db.collection('months').get(),db.collection('marks').get()]);
+    const [ms,mk,hd]=await Promise.all([db.collection('months').get(),db.collection('marks').get(),db.collection('hand').get()]);
     clearTimeout(t);
     allRows=[];for(const d of ms.docs){const x=d.data();if(x&&Array.isArray(x.rows))allRows.push(...x.rows)}
+    for(const d of hd.docs)allRows.push({...d.data(),id:d.id,hand:true});
     marks={};for(const d of mk.docs)marks[d.id]=d.data();
     const [rl,pf,du]=await Promise.all([db.collection('rules').get(),db.doc('settings/prefs').get(),db.doc('meta/dues').get()]);rules={};for(const d of rl.docs)rules[d.id]=d.data();if(pf.exists)prefs={...prefs,...pf.data()};if(du.exists)dues=du.data()||dues;
     // A failed read must stop the load: carrying on would save blank budgets or settings over the real ones.
@@ -770,7 +852,7 @@ async function saveRows(newRows){
   const byM={};for(const r of newRows)(byM[r.date.slice(0,7)]??=[]).push(r);
   for(const [m,list] of Object.entries(byM)){
     const merged = await mergeMonth(sb, 'months/'+m,list);
-    allRows = allRows.filter(row=>row.date.slice(0,7)!==m).concat(merged);
+    allRows = allRows.filter(row=>row.hand||row.date.slice(0,7)!==m).concat(merged);
   }
 }
 
