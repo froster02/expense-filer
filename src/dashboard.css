@@ -29,7 +29,8 @@ header.bar h1{font-size:clamp(21px,3vw,28px);letter-spacing:-.035em}
 .whodef{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
 .whonote{margin:8px 0 0}
 .overview .paid{margin:4px 0 0;font-size:14px;color:#eff3ff}
-.ri .ra .lnk{font-size:12px;min-height:28px;padding:0}
+.ri .ra small{display:block;font-size:12px}
+.splitb{min-height:32px;margin-top:4px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;color:var(--sky)}
 .split{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0 10px;font-size:14px}
 .split label{display:flex;align-items:center;gap:4px;flex:1 1 130px}
 .split input{flex:1;width:0;min-width:0;min-height:44px;font-size:16px}
