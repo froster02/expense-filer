@@ -5,18 +5,18 @@ import { mergeMonth } from './imports.js';
 import { WHO, myPart, splitMark, usualFor, usualWho, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
+import { merchantCat } from './categories.js';
 import { PARSER, clean, num, parse } from './parse.js';
 import * as gm from './gmail.js';
 import { initTheme } from './theme.js';
 
 let SAL=0, YEAR=new Date().getFullYear(), SELF=/(?!)/;
-const selfT={test:x=>SELF.test(x)};
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const EXCL=new Set(['Card bill payment','Self transfer','Card credit']);
 const INV='Investments';
 const CATS=['Food delivery','Groceries','Eating out','Shopping','Travel','Fuel','Subscriptions','Bills & utilities','Health & fitness','Rent & home','Cash withdrawal','Sent to people',INV,'Card bill payment','Self transfer','Other','Salary','Received from people','Cashback & refunds','Interest & dividends','Card credit','Other income'];
 
-let allRows=[], rows=[], marks={}, sel=new Date().getMonth()+1, shown=200, db=null, mcp=null, busy=false;
+let allRows=[], rows=[], marks={}, sel=new Date().getMonth()+1, shown=200, db=null, busy=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
@@ -26,41 +26,18 @@ const inr2=n=>(Math.round(n*100)%100?paise:rupees).format(n);
 const status=t=>$('status').textContent=t;
 
 /* ---------- categories ---------- */
-const K=[
- ['Self transfer',selfT],
- ['Card bill payment',/cred\.?club|cred club|credit card (bill|payment)|cc payment|billdesk.*card|autopay.*card/],
- [INV,/paytm ?money|groww|zerodha|upstox|kuvera|mutual fund|indian clearing|nach|sip|camsonline|kfintech|coin by/],
- ['Travel',/justwravel|make ?my ?trip|wanderers|hostel|zostel/],
- ['Shopping',/hennes|\bh ?(and|&) ?m\b|aditya birla|souvenir/],
- ['Subscriptions',/leetcode/],
- ['Health & fitness',/\bdsi\b/],
- ['Groceries',/dragon supe|7 ?eleven|supermarket/],
- ['Eating out',/\bpvr\b|devyani|cucin|lehvenda/],
- ['Bills & utilities',/challan|traffic police/],
- ['Cash withdrawal',/atm|cash wdl|wdl/],
- ['Food delivery',/swiggy(?! ?instamart)|zomato|eternal|eatsure|dominos|domino|pizza hut|kfc|mcdonald|burger king|subway|faasos|box8|behrouz|tenten|protein chef/],
- ['Groceries',/blinkit|instamart|zepto|bigbasket|bb ?now|dmart|amazon ?pay in grocery|grocery|jiomart|reliance fresh|more retail|nature.?s basket|milk|dairy|fresh/],
- ['Eating out',/restaurant|cafe|café|coffee|starbucks|chai|bar |brew|kitchen|dhaba|bakery|sweets|hotel/],
- ['Travel',/uber|ola|rapido|indigo|air ?india|vistara|akasa|irctc|makemytrip|goibibo|cleartrip|ixigo|redbus|metro|fastag|parking|airport|railway/],
- ['Fuel',/petrol|fuel|hpcl|bpcl|indian oil|iocl|shell|nayara/],
- ['Subscriptions',/netflix|apple|spotify|youtube|google|prime video|hotstar|jiocinema|sony ?liv|zee5|icloud|microsoft|openai|anthropic|claude|linkedin|naukri|notion|github/],
- ['Bills & utilities',/airtel|jio|vodafone|\bvi\b|bsnl|electric|msedcl|bescom|tata power|adani|broadband|act fibernet|recharge|gas|water bill|insurance|lic|policy/],
- ['Health & fitness',/chemist|pharma|medical|apollo|medplus|netmeds|1mg|hospital|clinic|diagnostic|lab|cult|gym|fitness|decathlon|marathon|running|health/],
- ['Rent & home',/rent|nobroker|housing|maintenance|society|urban ?company|furniture|ikea|pepperfry/],
- ['Shopping',/amazon|flipkart|myntra|ajio|nykaa|tata ?cliq|meesho|croma|reliance digital|whole truth|shop|store|mart|retail|lifestyle|zara|h&m|uniqlo|westside|pantaloons|decathlon/],
-];
 function categorise(o){
   if(o.cat) return o.cat;
   const s=(o.mer+' '+(o.vpa||'')).toLowerCase();
+  if(SELF.test(s)) return 'Self transfer';
   if(o.d==='C'){
-    if(SELF.test(s)) return 'Self transfer';
     if(/salary|sal |payroll|hsbc software|hsbc electronic/.test(s)) return 'Salary';
     if(/cashback|refund|reversal|reward/.test(s)) return 'Cashback & refunds';
     if(/interest|dividend|int\.pd|redemption|nach/.test(s)) return 'Interest & dividends';
     if(o.vpa||/^[a-z .]+$/.test(s.trim())) return 'Received from people';
     return 'Other income';
   }
-  for(const [c,re] of K) if(re.test(s)) return c;
+  const known=merchantCat(s);if(known) return known;
   const nm=o.mer.toLowerCase().trim();
   if(/^(mr|mrs|miss|ms)\b/.test(nm) || (/^[a-z .]+$/.test(nm) && nm.split(/\s+/).length>=2 && nm.split(/\s+/).length<=4 && !/@okbiz|@axisb|@hdfcbank|@icici|razorpay|payu|bharatpe/.test(o.vpa||''))) return 'Sent to people';
   return 'Other';
@@ -203,10 +180,8 @@ function bhome(){
     $('bquick').onclick=()=>{for(const c of SPEND){const u=usual(c,m);if(!bud.cats[c]&&u)bud.cats[c]=Math.ceil(u/500)*500}saveBudgets();render()};
     return;
   }
-  const leftAmt=M.tb-M.ts, pace=M.cur?M.day/M.dim:null, endDiff=M.tb-M.tp;
+  const leftAmt=M.tb-M.ts, pace=M.cur?M.day/M.dim:null;
   const cls=M.ts>M.tb?'over':M.tp>M.tb*1.02?'risk':'ok';
-  const first=M.bc.find(x=>x.k==='risk'&&x.cross)||M.bc.find(x=>x.k==='over');
-  const nd=(dues.items||[]).filter(x=>x.due&&!paidMap.has(x.k)).map(x=>({...x,n:Math.round((new Date(x.due+'T12:00:00')-new Date(`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T12:00:00`))/864e5)})).filter(x=>x.n>=0).sort((a,b)=>a.n-b.n)[0];
   const safe=M.cur&&leftAmt>0?leftAmt/(M.left+1):0;
   $('bhome').innerHTML=`<div class="bhead"><div class="ringw" role="img" aria-label="${Math.round(M.ts/M.tb*100)}% of budget used">${ring(M.ts/M.tb,pace,cls)}<div class="rc"><b>${Math.round(M.ts/M.tb*100)}%</b><span>used</span></div></div>
     <div><div class="eyebrow">Budget · ${esc(lbl)}</div>
@@ -259,9 +234,10 @@ let tidyShown=12;
 function recurring(){
   const g={};
   const RECAT=new Set(['Subscriptions','Bills & utilities','Rent & home',INV,'Health & fitness','Sent to people','Other']);
-  for(const r of rows){if(r.d!=='D')continue;const c=catOf(r);if(!RECAT.has(c))continue;const k=mkey(r.mer);(g[k]??=[]).push(r)}
+  const from=`${YEAR-1}-10`,to=`${YEAR}-13`; // three earlier months, so January isn't empty
+  for(const r of allRows){if(r.d!=='D'||r.date<from||r.date>to)continue;const c=catOf(r);if(!RECAT.has(c))continue;const k=mkey(r.mer);(g[k]??=[]).push(r)}
   const now=new Date(), out=[];
-  for(const [k,list] of Object.entries(g)){
+  for(const list of Object.values(g)){
     const ms=new Set(list.map(r=>r.date.slice(0,7)));if(ms.size<3)continue;
     const am=list.map(r=>r.a).sort((a,b)=>a-b), med=am[Math.floor(am.length/2)];
     const hits=list.filter(r=>Math.abs(r.a-med)<=Math.max(50,med*.2));const hm=new Set(hits.map(r=>r.date.slice(0,7)));
@@ -476,7 +452,7 @@ function render(){
   const sp=list.filter(counted), days=Math.max(1,daysIn());
   const byDay={},cnt={};for(const r of sp){byDay[r.date]=(byDay[r.date]||0)+r.a;cnt[r.date]=(cnt[r.date]||0)+1}
   const bd=Object.entries(byDay).sort((a,b)=>b[1]-a[1])[0];
-  const mer={};for(const r of sp){const key=(r.mer||'Unknown').replace(/[\s\d]+$/,'').replace(/\s+/g,' ').trim().toUpperCase()||'UNKNOWN';const o=mer[key]??={k:r.mer||'Unknown',v:0,n:0,cats:{}};o.v+=r.a;o.n++;o.cats[catOf(r)]=1}
+  const mer={};for(const r of sp){const key=mkey(r.mer);const o=mer[key]??={k:r.mer||'Unknown',v:0,n:0,cats:{}};o.v+=r.a;o.n++;o.cats[catOf(r)]=1}
   const merch=Object.values(mer).sort((a,b)=>b.v-a.v);
   const now=new Date(),isCur=sel===now.getMonth()+1&&now.getFullYear()===YEAR;
   const noSpend=sel===0?null:days-Object.keys(byDay).length;
@@ -676,10 +652,10 @@ function rollNote(){
 }
 function toast(msg){const t=$('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2600)}
 $('exp').addEventListener('click',exportCsv);
-$('sgoal').addEventListener('change',e=>{prefs.savingsGoal=Math.max(0,Math.min(90,+e.target.value||0));render();if(db)db.doc('settings/prefs').set(prefs).catch(()=>{})});
+$('sgoal').addEventListener('change',e=>{prefs.savingsGoal=Math.max(0,Math.min(90,+e.target.value||0));render();if(db)db.doc('settings/prefs').set(prefs).catch(err=>status('Could not save goal: '+(err.code||err.message)))});
 $('tidy').addEventListener('change',async e=>{const s=e.target.closest('select[data-rule]');if(!s||!s.value)return;const k=s.dataset.rule,id=rkey(k),r=rows.find(x=>mkey(x.mer)===k);rules[id]={cat:s.value,d:'D',name:r?r.mer:k,key:k,at:Date.now()};render();if(db)try{await db.doc('rules/'+id).set(rules[id])}catch(err){status('Could not save rule: '+(err.code||err.message))}});
 $('tidy').addEventListener('click',e=>{if(e.target.id==='tidymore'){tidyShown+=20;render()}});
-$('rulelist').addEventListener('click',async e=>{const b=e.target.closest('button[data-unrule]');if(!b)return;const id=b.dataset.unrule;delete rules[id];render();if(db)try{await db.doc('rules/'+id).delete()}catch{}});
+$('rulelist').addEventListener('click',async e=>{const b=e.target.closest('button[data-unrule]');if(!b)return;const id=b.dataset.unrule;delete rules[id];render();if(db)try{await db.doc('rules/'+id).delete()}catch(err){status('Could not remove rule: '+(err.code||err.message))}});
 $('bscope').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(b){bscope=b.dataset.s;render()}});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-reset]');if(!b||!sel)return;e.preventDefault();const o=bud.months[ymKey(sel)];if(o)delete o[b.dataset.reset];$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('moreb').addEventListener('click',()=>{shown+=200;render()});
@@ -778,8 +754,9 @@ async function loadDb(){
     clearTimeout(t);
     allRows=[];for(const d of ms.docs){const x=d.data();if(x&&Array.isArray(x.rows))allRows.push(...x.rows)}
     marks={};for(const d of mk.docs)marks[d.id]=d.data();
-    try{const [rl,pf,du]=await Promise.all([db.collection('rules').get(),db.doc('settings/prefs').get(),db.doc('meta/dues').get()]);rules={};for(const d of rl.docs)rules[d.id]=d.data();if(pf.exists)prefs={...prefs,...pf.data()};if(du.exists)dues=du.data()||dues}catch{}
-    try{const b=await db.doc('budgets/default').get();if(b.exists){const x=b.data()||{};bud={cats:x.cats||{},months:x.months||{},roll:x.roll||null}}}catch{}
+    const [rl,pf,du]=await Promise.all([db.collection('rules').get(),db.doc('settings/prefs').get(),db.doc('meta/dues').get()]);rules={};for(const d of rl.docs)rules[d.id]=d.data();if(pf.exists)prefs={...prefs,...pf.data()};if(du.exists)dues=du.data()||dues;
+    // A failed read must stop the load: carrying on would save blank budgets or settings over the real ones.
+    const b=await db.doc('budgets/default').get();if(b.exists){const x=b.data()||{};bud={cats:x.cats||{},months:x.months||{},roll:x.roll||null}}
     if(!bud.roll){const d=new Date(),p=new Date(d.getFullYear(),d.getMonth()-1,1);bud.roll={on:true,off:{},since:ymOf(p.getFullYear(),p.getMonth()+1)};saveBudgets()} // on by default, counting last month's leftovers
     const meta=await db.doc('meta/sync').get();
     const m=meta.exists?meta.data():{};
@@ -1112,7 +1089,7 @@ async function start(user){
   db=makeDb(user.id);
   $('sync').disabled=true;
   const loaded=await loadDb();
-  if(!loaded){$('sync').disabled=true;return}
+  if(!loaded){db=null;return} // nothing loaded, so nothing may be saved
   $('sync').disabled=false;
   syncMeta=loaded;
   stopWatching=watchAlerts(sb,user.id,{
