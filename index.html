@@ -228,7 +228,7 @@ main{gap:14px;padding-top:14px}
  .donutwrap svg{max-width:220px}
  .clist{max-height:none}
 }
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(5,1fr);padding:6px max(8px,env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-right));background:color-mix(in oklab,var(--card) 88%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid var(--line)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,1fr);padding:6px max(8px,env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-right));background:color-mix(in oklab,var(--card) 88%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid var(--line)}
 .tabs a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;color:var(--mute);text-decoration:none;font-size:0.6875rem;font-weight:600;border-radius:12px}
 .tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tabs a[aria-current=page]{color:var(--sky)}
@@ -627,7 +627,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <!-- RECEIPTS -->
   <div class="view" data-view="receipts">
     <section class="card rcard">
-      <div class="ch"><h2 id="lh">Receipts</h2><span class="s mute" id="lsum"></span></div>
+      <div class="ch"><h2 id="lh">Receipts</h2><span class="s mute" id="lsum"></span><button data-hand>Add expense</button></div>
       <input type="search" id="q" placeholder="Merchant, card, category or amount" aria-label="Search merchant, card, category or amount">
       <div class="chips">
         <label class="tog"><input type="checkbox" id="unf"><span>Not filed</span></label>
@@ -640,6 +640,17 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
       <div id="tb" class="rlist"></div>
       <p id="more" style="display:none"><button id="moreb" class="wide">Show more</button></p>
     </section>
+  </div>
+
+  <!-- SHARED -->
+  <div class="view" data-view="shared">
+    <section class="card"><h2>Between you two</h2>
+      <p class="owed" id="owed" aria-live="polite"></p>
+      <div class="actions"><button class="p" data-hand>Add expense</button><button id="settle">Settle up</button></div>
+      <div class="actions owefrom"><button id="owestart">Also count bank expenses from today</button><label class="s mute" id="owefrom">Counting bank expenses from <input type="date" id="owesince"></label></div>
+      <p class="s mute whonote">Entries you add here always count. Bank expenses count from the date above, half each unless you label or split them in <a href="#receipts">Receipts</a>. If one of you pays the other back by UPI or bank, change that payment's category to Settle up in Receipts.</p>
+    </section>
+    <section class="card"><div class="ch"><h2>What makes up the balance</h2><span class="s mute" id="oweh"></span></div><p class="s mute" style="margin:0"><b class="gain">+</b> she owes you more · <b class="loss">−</b> you owe her more</p><div id="owelist"></div></section>
   </div>
 
   <!-- MORE -->
@@ -691,8 +702,23 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <a href="#budget" data-t="budget"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v8l6 4"/></svg><span>Budget</span><i class="dot" id="bdot" hidden></i></a>
   <a href="#spend" data-t="spend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Spend</span></a>
   <a href="#receipts" data-t="receipts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span>Receipts</span><i class="badge" id="rbadge" hidden></i></a>
+  <a href="#shared" data-t="shared"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-4 3-6 6-6s6 2 6 6M16 14c3 0 6 2 6 6"/></svg><span>Shared</span></a>
   <a href="#more" data-t="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>More</span></a>
 </nav>
+<dialog class="card hand" id="hand" aria-labelledby="handh"><form id="handf">
+  <h2 id="handh">Add an expense</h2>
+  <div class="setg">
+    <label>Amount (₹) <input type="number" name="a" min="0.01" max="10000000" step="0.01" inputmode="decimal" required></label>
+    <label id="handmer">What for <input type="text" name="mer" maxlength="60" pattern=".*\S.*" title="Say what it was for" autocomplete="off"></label>
+    <label>Category <select name="cat"></select></label>
+    <label>Who paid <select name="by"><option value="Me">Me, in cash</option><option value="Her">Her</option></select></label>
+    <div class="handsplit" id="handsplit"><label>My share (₹) <input type="number" name="mine" min="0" step="0.01" inputmode="decimal"></label><label>Her share (₹) <input type="number" name="hers" min="0" step="0.01" inputmode="decimal"></label></div>
+    <label>Date <input type="date" name="date" required></label>
+  </div>
+  <p class="s mute" id="handtip" hidden>For cash only. If it went through your bank, change that payment's category to Settle up in Receipts instead, so it isn't counted twice.</p>
+  <p class="s loss" id="handerr" role="alert"></p>
+  <div class="actions"><button class="p">Save</button><button type="button" id="handcancel">Cancel</button><button type="button" class="danger" id="handdel" hidden>Delete</button></div>
+</form></dialog>
 <div id="tip" role="tooltip" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="mscrim" id="mscrim" hidden></div>
