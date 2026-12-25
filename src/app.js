@@ -2,6 +2,7 @@ import { watchAlerts } from './live.js';
 import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
+import { WHO, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import * as gm from './gmail.js';
@@ -394,11 +395,11 @@ function csvRows(){
   return filteredReceipts(rows.filter(r=>inMonth(r,sel))).sort((a,b)=>a.ts-b.ts);
 }
 function filteredReceipts(list){
-  const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,u=$('unf').checked;
-  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
+  const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,fw=$('fwho').value,u=$('unf').checked;
+  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(counted(r)&&whoOf(marks[r.id])===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
 }
 function toCsv(list){const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
-  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No'].map(q).join(','))].join('\n')}
+  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed,For',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No',counted(r)?whoOf(marks[r.id]):''].map(q).join(','))].join('\n')}
 async function exportCsv(){
   const list=csvRows(),csv=toCsv(list),name=`expenses-${sel?ymKey(sel):YEAR}.csv`;
   saveFile(name,new Blob([csv],{type:'text/csv'}));$('expst').textContent=`${list.length} rows exported`;
@@ -461,6 +462,12 @@ function overview(list,st,label){
   }).join('')||`<p class="mute">No transactions in ${label}.</p>${!demo&&!prefs.gmail?'<a href="#more">Set up Gmail in More →</a>':''}`;
 }
 
+function whoCard(list){
+  const t=whoTotals(list.filter(counted),marks);
+  $('whos').innerHTML=WHO.map(w=>`<button data-w="${w}" aria-label="${w}: ${inr2(t[w])}. Show these receipts">${w}<b>${inr2(t[w])}</b></button>`).join('');
+  $('whohint').hidden=!!(t.Her||t.Both);
+}
+
 function render(){
   SAL=salOf(curMonth());for(const el of document.querySelectorAll('.salv'))el.textContent=inr(SAL);salView();
   catCache.clear();buildMonthTotals();matchPayments();
@@ -475,7 +482,7 @@ function render(){
   const pm=sel>1?MN[sel-2]:'';
   const label=sel===0?`Jan to ${MN[mc-1]} ${YEAR}`:`${MN[sel-1]} ${YEAR}`;
   const pl=st.net>=0;
-  overview(list,st,label);
+  overview(list,st,label);whoCard(list);
   /* KPIs */
   const dl=(cur,old,lowerIsGood)=>{if(!prev||!old)return '';const p=(cur-old)/old*100,up=p>=0,good=lowerIsGood?!up:up;return `<span class="delta ${good?'gain':'loss'}">${up?'▲':'▼'} ${Math.abs(Math.round(p))}% vs ${pm}</span>`};
   const m=s=>`<span class="delta mute">${esc(s)}</span>`;
@@ -626,6 +633,7 @@ function dayLabel(d){
   const n=new Date(),t=`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`,y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1),ys=`${y.getFullYear()}-${pad(y.getMonth()+1)}-${pad(y.getDate())}`;
   return d===t?'Today':d===ys?'Yesterday':new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 }
+const whoChip=(r,name)=>{const w=whoOf(marks[r.id]);return `<span class="cchip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${WHO.map(x=>`<option ${x===w?'selected':''}>${x}</option>`).join('')}</select></span>`};
 function table(list,label){
   const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
@@ -636,7 +644,7 @@ function table(list,label){
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
-    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span><span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div></div>`;
+    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div></div>`;
   }
   const filtered=v.length!==list.length;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
@@ -654,12 +662,13 @@ for(const id of ['mchart','heat']){
   $(id).addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const b=e.target.closest('[data-m]');if(b){e.preventDefault();pick(sel===+b.dataset.m?0:+b.dataset.m)}}});
 }
 let filterFrame;
-['q','fcat','fdir','unf'].forEach(id=>$(id).addEventListener('input',()=>{
+['q','fcat','fdir','fwho','unf'].forEach(id=>$(id).addEventListener('input',()=>{
   shown=200;
   cancelAnimationFrame(filterFrame);
   filterFrame=requestAnimationFrame(()=>table(rows.filter(r=>inMonth(r,sel)),sel?MN[sel-1]+' '+YEAR:'Jan to '+MN[monthsCovered()-1]+' '+YEAR));
 }));
-$('tb').addEventListener('click',e=>{if(e.target.id!=='clearf')return;$('q').value='';$('fcat').value='';$('fdir').value='';$('unf').checked=false;shown=200;render()});
+$('tb').addEventListener('click',e=>{if(e.target.id!=='clearf')return;$('q').value='';$('fcat').value='';$('fdir').value='';$('fwho').value='';$('unf').checked=false;shown=200;render()});
+$('whos').addEventListener('click',e=>{const b=e.target.closest('button[data-w]');if(!b)return;$('q').value='';$('fcat').value='';$('fdir').value='';$('fwho').value=b.dataset.w;$('unf').checked=false;shown=200;render();location.hash='#receipts'});
 $('topseg').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;for(const x of $('topseg').children)x.setAttribute('aria-pressed',String(x===b));$('big').hidden=b.dataset.v!=='pay';$('merch').hidden=b.dataset.v!=='mer'});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-step]');if(!b)return;const c=b.dataset.c,i=$('brows').querySelector(`input[data-c="${CSS.escape(c)}"]`);const v=Math.max(0,(Math.round(+i.value||0))+(+b.dataset.step));setBudget(c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('brows').addEventListener('change',e=>{const i=e.target.closest('input[data-c]');if(!i)return;const v=Math.max(0,Math.round(+i.value||0));setBudget(i.dataset.c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
@@ -691,7 +700,7 @@ $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-re
 $('moreb').addEventListener('click',()=>{shown+=200;render()});
 $('tb').addEventListener('change',async e=>{
   const el=e.target,tr=el.closest('[data-id]');if(!tr)return;const id=tr.dataset.id;
-  const m={...(marks[id]||{})};if(el.dataset.k==='filed')m.filed=el.checked;else m.cat=el.value;
+  const m={...(marks[id]||{})};if(el.dataset.k==='filed')m.filed=el.checked;else if(el.dataset.k==='who')m.who=el.value;else m.cat=el.value;
   marks[id]=m;render();
   if(db){try{await db.doc('marks/'+id).set(m)}catch(err){status('Could not save that change: '+(err.code||err.message))}}
 });

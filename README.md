@@ -14,6 +14,7 @@ Run `npm test` with Node 22 or later for import and live refresh tests. Run `npm
 - **Auth**: Supabase Auth with the GitHub provider, and optionally Google (`VITE_AUTH_GOOGLE=1`). The avatar in the header opens the account menu: appearance and sign out.
 - **Salary**: More › Account › Edit, then Save. Salary contributes zero until configured. A preview shows how profit and savings rate change first. A change applies from this month on or to the whole year, kept per month in `settings/prefs.salaryHist`, so past months keep the salary you had.
 - **Budget carry over**: unused budget moves into next month, up to one extra month's limit (Travel and Shopping uncapped). Overspend is not deducted. Resets each January. On by default, switchable overall or per category (`budgets/default.roll`).
+- **Who it was for**: each expense counts as Me until you label it Her or Both in Receipts. Home shows a total for each label. Both is kept as its own total, not divided. Stored as `who` in `marks/<msgId>`.
 - **Appearance**: Auto (follows the device), Light, Dark and Eye comfort (warm, low glare). Saved per device.
 - **Data**: Supabase Postgres (`supabase/migrations`). Row level security limits every row to its owner.
   - `docs`: one row per document (`months/YYYY-MM`, `marks/<msgId>`, `budgets/default`, `rules/<KEY>`, `settings/prefs`, `meta/*`).
