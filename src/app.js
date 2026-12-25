@@ -2,7 +2,7 @@ import { watchAlerts } from './live.js';
 import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
-import { HALF, WHO, myPart, shareOf, usualFor, usualWho, whoOf, whoTotals } from './who.js';
+import { WHO, myPart, splitMark, usualFor, usualWho, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import * as gm from './gmail.js';
@@ -639,17 +639,11 @@ function dayLabel(d){
   return d===t?'Today':d===ys?'Yesterday':new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 }
 const whoChip=(r,name)=>{
-  const w=forOf(r),share=shareOf(marks[r.id],usualOf(r)),own=w==='Both'&&share!==HALF;
-  const opts=[['Me','Me'],['Both','Both, half each'],...(own?[['own',`Both, my share ${share}%`]]:[]),['ask','Both, set my share…'],['Her','Her']];
-  return `<span class="cchip whochip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}${own?` ${share}%`:''}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${opts.map(([v,t])=>`<option value="${v}" ${v===(own?'own':w)?'selected':''}>${t}</option>`).join('')}</select></span>`};
-// Swap the label for a small box to type my percentage of this one expense.
-function askShare(chip,id){
-  chip.outerHTML=`<label class="sharein">My share <input type="number" data-k="share" min="1" max="99" inputmode="numeric" value="${shareOf({...marks[id],who:'Both'})}">%</label>`;
-  const i=$('tb').querySelector('input[data-k=share]');
-  i.addEventListener('keydown',e=>{if(e.key==='Enter')i.blur();else if(e.key==='Escape')render()});
-  i.addEventListener('blur',()=>{if(i.isConnected)setTimeout(render)});
-  i.focus();i.select();
-}
+  const w=forOf(r);
+  return `<span class="cchip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${WHO.map(x=>`<option ${x===w?'selected':''}>${x}</option>`).join('')}</select></span>`};
+let split=null; // the receipt being split: {id, a, mine, hers}, kept here so a background sync can't wipe it
+const splitBox=(who,v,a)=>`<label>${who==='mine'?'Mine':'Hers'} ₹<input type="number" data-part="${who}" min="0" max="${a}" step="0.01" inputmode="decimal" required value="${v}"></label>`;
+const splitForm=s=>`<form class="split">${splitBox('mine',s.mine,s.a)}${splitBox('hers',s.hers,s.a)}<button class="p">Save</button><button type="button" data-nosplit>Cancel</button></form>`;
 function table(list,label){
   const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
@@ -660,10 +654,11 @@ function table(list,label){
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
-    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b>${counted(r)&&forOf(r)!=='Me'?`<small class="mute">yours ${inr2(mine(r))}</small>`:''}</div></div>`;
+    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b>${counted(r)?`<button class="lnk" data-split aria-label="Split ${esc(name)}, ${inr2(mine(r))} is yours">${forOf(r)==='Me'?'Split':`yours ${inr2(mine(r))}`}</button>`:''}</div>${split?.id===r.id?splitForm(split):''}</div>`;
   }
-  const filtered=v.length!==list.length;
+  const filtered=v.length!==list.length, part=document.activeElement?.dataset?.part;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
+  if(part)$('tb').querySelector(`[data-part=${part}]`)?.focus();
   $('more').style.display=v.length>shown?'':'none';
 }
 
@@ -715,17 +710,33 @@ $('rulelist').addEventListener('click',async e=>{const b=e.target.closest('butto
 $('bscope').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(b){bscope=b.dataset.s;render()}});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-reset]');if(!b||!sel)return;e.preventDefault();const o=bud.months[ymKey(sel)];if(o)delete o[b.dataset.reset];$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('moreb').addEventListener('click',()=>{shown+=200;render()});
-$('tb').addEventListener('change',async e=>{
-  const el=e.target,tr=el.closest('[data-id]');if(!tr)return;const id=tr.dataset.id;
-  if(el.value==='ask'&&el.dataset.k==='who'){askShare(el.closest('.whochip'),id);return}
-  const m={...(marks[id]||{})};
-  if(el.dataset.k==='filed')m.filed=el.checked;
-  else if(el.dataset.k==='who'){m.who=el.value;delete m.share}
-  else if(el.dataset.k==='share'){m.who='Both';delete m.share;const v=Math.max(1,Math.min(99,Math.round(+el.value)||HALF));if(v!==HALF)m.share=v}
-  else m.cat=el.value;
+async function saveMark(id,m){
   marks[id]=m;render();
   if(db){try{await db.doc('marks/'+id).set(m)}catch(err){status('Could not save that change: '+(err.code||err.message))}}
+}
+$('tb').addEventListener('change',e=>{
+  const el=e.target,id=el.closest('[data-id]')?.dataset.id;if(!id||!el.dataset.k)return;
+  const m={...(marks[id]||{})};
+  if(el.dataset.k==='filed')m.filed=el.checked;
+  else if(el.dataset.k==='who'){m.who=el.value;delete m.mine}
+  else m.cat=el.value;
+  saveMark(id,m);
 });
+$('tb').addEventListener('click',e=>{
+  if(e.target.closest('[data-nosplit]')){split=null;render();return}
+  if(!e.target.closest('[data-split]'))return;
+  const id=e.target.closest('[data-id]').dataset.id,r=rows.find(x=>x.id===id),m=mine(r);
+  split={id,a:r.a,mine:m,hers:Math.round((r.a-m)*100)/100};render();
+  $('tb').querySelector('[data-part=mine]').select();
+});
+$('tb').addEventListener('input',e=>{
+  const p=e.target.dataset.part;if(!p)return;
+  const o=p==='mine'?'hers':'mine',v=e.target.value;
+  split[p]=v;split[o]=v===''?'':Math.round((split.a-v)*100)/100; // the other box takes the rest
+  $('tb').querySelector(`[data-part=${o}]`).value=split[o];
+});
+$('tb').addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.dataset.part){split=null;render()}});
+$('tb').addEventListener('submit',e=>{e.preventDefault();const {id,a,mine:m}=split;split=null;saveMark(id,splitMark(marks[id],a,+m))});
 {const T=$('tip');
 let tt=null;
 const showTip=e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t||!t.dataset.tip){T.hidden=true;return}

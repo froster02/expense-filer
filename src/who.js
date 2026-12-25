@@ -1,7 +1,6 @@
 // Who an expense was for. Stored as `who` in marks/<msgId>, next to the category and filed marks.
-// `share` is my percentage of an expense that was for both, and is only stored when it isn't half.
+// `mine` is my part in rupees of an expense that was for both, and is only stored when it isn't half.
 export const WHO = ['Me','Both','Her'];
-export const HALF = 50;
 
 // The usual label for anything not labelled by hand (settings/prefs `whoDefault`).
 export const usualWho = prefs => WHO.includes(prefs?.whoDefault) ? prefs.whoDefault : 'Both';
@@ -9,16 +8,23 @@ export const usualWho = prefs => WHO.includes(prefs?.whoDefault) ? prefs.whoDefa
 export const usualFor = (cat,prefs) => cat==='Sent to people' ? 'Me' : usualWho(prefs);
 export const whoOf = (mark,usual='Both') => WHO.includes(mark?.who) ? mark.who : usual;
 
-export function shareOf(mark, usual) {
-  const who = whoOf(mark,usual);
-  if (who==='Me') return 100;
-  if (who==='Her') return 0;
-  const share = Math.round(Number(mark?.share));
-  return share>=1 && share<=99 ? share : HALF;
-}
+const half = a => Math.round(Math.round(a*100)/2)/100;
 
 // My part of one payment, to the paisa.
-export const myPart = (r,mark,usual) => Math.round(Math.round(r.a*100)*shareOf(mark,usual)/100)/100;
+export function myPart(r, mark, usual) {
+  const who = whoOf(mark,usual);
+  if (who==='Me') return r.a;
+  if (who==='Her') return 0;
+  return mark?.mine>0 && mark.mine<r.a ? mark.mine : half(r.a);
+}
+
+// The mark to save when I type my part of a payment of `a`. All or nothing becomes Me or Her.
+export function splitMark(mark, a, mine) {
+  const {mine:_, ...rest} = mark ?? {};
+  if (mine>=a) return {...rest, who:'Me'};
+  if (mine<=0) return {...rest, who:'Her'};
+  return mine===half(a) ? {...rest, who:'Both'} : {...rest, who:'Both', mine};
+}
 
 // What was paid under each label, and how all of it divides into mine and hers.
 // `usualOf` gives the usual label for a row.
