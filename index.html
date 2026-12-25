@@ -503,7 +503,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
   <div class="lcard">
     <div class="logo" aria-hidden="true">₹</div>
     <h1>Expense filer</h1>
-    <p class="lead">Your spending, sorted automatically from your bank and card alert emails.</p>
+    <p class="lead" id="llead">Your spending, sorted automatically from your bank and card alert emails.</p>
     <ul class="perks">
       <li>Every UPI, card and account alert becomes a transaction</li>
       <li>Budgets, card dues and monthly trends</li>
@@ -632,7 +632,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
       <div class="chips">
         <label class="tog"><input type="checkbox" id="unf"><span>Not filed</span></label>
         <select id="fdir" aria-label="Type"><option value="">All types</option><option value="D">Debits</option><option value="C">Credits</option></select>
-        <select id="fwho" aria-label="Who it was for"><option value="">For anyone</option><option>Me</option><option>Both</option><option>Her</option></select>
+        <select id="fwho" aria-label="Who it was for"><option value="">For anyone</option><option>Me</option><option>Both</option><option value="Her" data-her="">Her</option></select>
         <select id="fcat" aria-label="Category"></select>
         <button id="exp">Export CSV</button>
       </div>
@@ -648,9 +648,18 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
       <p class="owed" id="owed" aria-live="polite"></p>
       <div class="actions"><button class="p" data-hand>Add expense</button><button id="settle">Settle up</button></div>
       <div class="actions owefrom"><button id="owestart">Also count bank expenses from today</button><label class="s mute" id="owefrom">Counting bank expenses from <input type="date" id="owesince"></label></div>
-      <p class="s mute whonote">Entries you add here always count. Bank expenses count from the date above, half each unless you label or split them in <a href="#receipts">Receipts</a>. If one of you pays the other back by UPI or bank, change that payment's category to Settle up in Receipts.</p>
+      <p class="s mute whonote" id="alone">Entries you add here always count. Bank expenses count from the date above, half each unless you label or split them in <a href="#receipts">Receipts</a>. If one of you pays the other back by UPI or bank, change that payment's category to Settle up in Receipts.</p>
+      <p class="s mute whonote" id="joined" hidden>What you add here goes to <span data-her="">her</span>. So does a bank expense once you split or label it in <a href="#receipts">Receipts</a>. If you pay each other back, only one of you records it.</p>
     </section>
-    <section class="card"><div class="ch"><h2>What makes up the balance</h2><span class="s mute" id="oweh"></span></div><p class="s mute" style="margin:0"><b class="gain">+</b> she owes you more · <b class="loss">−</b> you owe her more</p><div id="owelist"></div></section>
+    <section class="card" id="invite" hidden><h2>Let her add from her phone</h2>
+      <p class="s mute whonote">She signs in to her own account. She sees only the expenses you split with her: what it was, the total and her share. She never sees your salary, balance, budgets or other expenses, and you never see hers. Entries already added here go to her too, once she has joined and you open the app again.</p>
+      <div class="setg"><label>Your name, as she will see it <input type="text" id="invname" maxlength="30" autocomplete="off"></label></div>
+      <div class="actions"><button class="p" id="mkinvite">Make an invite link</button></div>
+      <div id="invout" hidden><div class="setg"><label>Works once, for 7 days <input type="text" id="invlink" readonly></label></div><div class="actions"><button class="p" id="invsend">Send link</button></div></div>
+      <p class="s loss" id="inverr" role="alert"></p>
+    </section>
+    <section class="card"><div class="ch"><h2>What makes up the balance</h2><span class="s mute" id="oweh"></span></div><p class="s mute" style="margin:0"><b class="gain">+</b> <span data-her="">she</span> owes you more · <b class="loss">−</b> you owe <span data-her="">her</span> more</p><div id="owelist"></div></section>
+    <section class="card" id="linked" hidden><h2>Sharing with <span data-her="">her</span></h2><p class="s mute whonote">Only splits are shared. Neither of you can see the other's salary, balance, budgets or other expenses.</p><div class="actions"><button class="danger" id="unlink">Stop sharing</button></div></section>
   </div>
 
   <!-- MORE -->
@@ -711,13 +720,20 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
     <label>Amount (₹) <input type="number" name="a" min="0.01" max="10000000" step="0.01" inputmode="decimal" required></label>
     <label id="handmer">What for <input type="text" name="mer" maxlength="60" pattern=".*\S.*" title="Say what it was for" autocomplete="off"></label>
     <label>Category <select name="cat"></select></label>
-    <label>Who paid <select name="by"><option value="Me">Me, in cash</option><option value="Her">Her</option></select></label>
-    <div class="handsplit" id="handsplit"><label>My share (₹) <input type="number" name="mine" min="0" step="0.01" inputmode="decimal"></label><label>Her share (₹) <input type="number" name="hers" min="0" step="0.01" inputmode="decimal"></label></div>
+    <label>Who paid <select name="by"><option value="Me">Me, in cash</option><option value="Her" data-her="">Her</option></select></label>
+    <div class="handsplit" id="handsplit"><label>My share (₹) <input type="number" name="mine" min="0" step="0.01" inputmode="decimal"></label><label><span><span data-her="’s">Her</span> share (₹)</span> <input type="number" name="hers" min="0" step="0.01" inputmode="decimal"></label></div>
     <label>Date <input type="date" name="date" required></label>
   </div>
   <p class="s mute" id="handtip" hidden>For cash only. If it went through your bank, change that payment's category to Settle up in Receipts instead, so it isn't counted twice.</p>
   <p class="s loss" id="handerr" role="alert"></p>
   <div class="actions"><button class="p">Save</button><button type="button" id="handcancel">Cancel</button><button type="button" class="danger" id="handdel" hidden>Delete</button></div>
+</form></dialog>
+<dialog class="card hand" id="join" aria-labelledby="joinh"><form id="joinf">
+  <h2 id="joinh">Share expenses together?</h2>
+  <p class="s mute">You each keep your own account. Only the expenses you split go to the other person. Your salary, balance, budgets and everything else stay private.</p>
+  <div class="setg"><label>Your name, as they will see it <input type="text" id="joinname" maxlength="30" required autocomplete="off"></label></div>
+  <p class="s loss" id="joinerr" role="alert"></p>
+  <div class="actions"><button class="p">Join</button><button type="button" id="joinno">Not now</button></div>
 </form></dialog>
 <div id="tip" role="tooltip" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

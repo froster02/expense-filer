@@ -1,6 +1,6 @@
 // Money between the two of us: expenses typed in by hand (docs hand/<id>), and who owes whom.
 // A row with by:'Her' is something she paid for, so it never left my account.
-import { myPart } from './who.js';
+import { myPart, splitMark } from './who.js';
 
 export const SETTLE = 'Settle up';
 export const fromHer = r => r.d==='C' || r.by==='Her';
@@ -35,3 +35,28 @@ export function effect(r, mark, usual, cat) {
   return (fromHer(r) ? -mine : a-mine)/100;
 }
 export const total = effects => effects.reduce((sum,e)=>sum+Math.round(e*100),0)/100;
+
+// What my partner's account gets for one of my rows (table `splits`), or null if there is nothing between us in it.
+// Only rows typed in, or marked `share` when I split or label them, are ever sent.
+export function toSplit(r, mark, usual, cat, isSpending) {
+  if (r.theirs || !(r.hand || mark?.share) || !(isSpending || cat===SETTLE) || !effect(r,mark,usual,cat)) return null;
+  const s = cat===SETTLE;
+  return {
+    id:r.id, date:r.date, what:s ? '' : String(r.mer||'Unknown').slice(0,100), cat, amount:r.a,
+    share:s ? 0 : Math.round((r.a-myPart(r,mark,usual))*100)/100, payer:fromHer(r) ? 'to' : 'from',
+  };
+}
+
+// The same expense seen from the other account: a row for the lists, and the mark that holds my part.
+export function fromSplit(s, name, cats) {
+  const settle = s.cat===SETTLE, theyPaid = s.payer==='from', a = +s.amount;
+  return {
+    row: {
+      id:'in-'+s.id, date:s.date, ts:Date.parse(s.date+'T12:00:00'), d:settle&&theyPaid ? 'C' : 'D', a,
+      mer:settle ? (theyPaid ? `${name} paid you back` : `You paid ${name} back`) : s.what,
+      cat:settle||cats.includes(s.cat) ? s.cat : 'Other', by:theyPaid ? 'Her' : 'Me',
+      via:theyPaid&&!settle ? `${name} paid` : `Added by ${name}`, hand:true, theirs:true,
+    },
+    mark: settle ? {} : splitMark({}, a, +s.share),
+  };
+}

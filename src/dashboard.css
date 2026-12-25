@@ -33,7 +33,7 @@ header.bar h1{font-size:clamp(21px,3vw,28px);letter-spacing:-.035em}
 .hand::backdrop{background:#0008}
 .hand h2{margin-bottom:14px}
 .handsplit{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.owefrom{margin-top:12px}
+.owefrom,#invite .setg,#invite .actions,#linked .actions{margin-top:12px}
 .hand .setg select{min-height:46px;width:100%}
 .hand [hidden],.owefrom [hidden]{display:none!important}
 .overview .paid{margin:4px 0 0;font-size:14px;color:#eff3ff}

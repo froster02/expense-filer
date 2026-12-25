@@ -3,7 +3,7 @@ import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
 import { WHO, myPart, splitMark, usualFor, usualWho, whoOf, whoTotals } from './who.js';
-import { SETTLE, effect, fromHer, total, useCash } from './shared.js';
+import { SETTLE, effect, fromHer, fromSplit, toSplit, total, useCash } from './shared.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import { merchantCat } from './categories.js';
@@ -348,6 +348,8 @@ function csvRows(){
   return filteredReceipts(rows.filter(r=>inMonth(r,sel))).sort((a,b)=>a.ts-b.ts);
 }
 const usualOf=r=>usualFor(catOf(r),prefs);
+let partner=null, sent=new Set(); // the account I share splits with, {partner_id, name}, and the ids of rows I have sent
+const her=(alone='her',after='')=>partner?partner.name+after:alone; // her name once she has joined
 const forOf=r=>whoOf(marks[r.id],usualOf(r));
 const mine=r=>myPart(r,marks[r.id],usualOf(r));
 function filteredReceipts(list){
@@ -393,7 +395,7 @@ function daysIn(){
 
 const sign=r=>r.d==='C'?'+':r.by==='Her'?'':'−';
 function overview(list,st,label,split){
-  const her=whoTotals(list.filter(r=>spending(r)&&fromHer(r)),marks,usualOf);
+  const hers=whoTotals(list.filter(r=>spending(r)&&fromHer(r)),marks,usualOf);
   const bins=Array(sel?daysIn():monthsCovered()).fill(0);
   for(const row of list) if(spending(row)){
     const i=Number(sel?row.date.slice(8):row.date.slice(5,7))-1;
@@ -408,9 +410,9 @@ function overview(list,st,label,split){
   }).join('');
   $('overview').innerHTML=`
     <div class="ch"><h2>Your spending</h2><a href="#spend">Insights →</a></div>
-    <strong>${inr2(split.mine+her.mine)}</strong>
-    ${split.hers?`<p class="paid">You paid ${inr2(split.paid)} in total. ${inr2(split.hers)} of it was her share.</p>`:''}
-    ${her.paid?`<p class="paid">She paid ${inr2(her.paid)}. ${inr2(her.mine)} of it was your share.</p>`:''}
+    <strong>${inr2(split.mine+hers.mine)}</strong>
+    ${split.hers?`<p class="paid">You paid ${inr2(split.paid)} in total. ${inr2(split.hers)} of it was ${esc(her('her','\u2019s'))} share.</p>`:''}
+    ${hers.paid?`<p class="paid">${esc(her('She'))} paid ${inr2(hers.paid)}. ${inr2(hers.mine)} of it was your share.</p>`:''}
     <div class="hist" role="img" aria-label="Your ${sel?'daily':'monthly'} spending for ${label}">${bars}</div>
     <div class="summary"><div>Income<b>${inr2(st.income)}</b></div><div>Invested<b>${inr2(st.inv)}</b></div><div>Available<b>${inr2(st.left)}</b></div></div>
     ${!st.sal?'<a href="#more">Add salary to income →</a>':''}`;
@@ -422,13 +424,15 @@ function overview(list,st,label,split){
   }).join('')||`<p class="mute">No transactions in ${label}.</p>${!demo&&!prefs.gmail?'<a href="#more">Set up Gmail in More →</a>':''}`;
 }
 
+const whoName=w=>w==='Her'?her('Her'):w;
 function whoCard(t){
   const usual=usualWho(prefs);
-  $('whos').innerHTML=WHO.map(w=>`<button data-w="${w}" aria-label="${w}: ${inr2(t[w])} paid. Show these receipts">${w}<b>${inr2(t[w])}</b></button>`).join('');
-  $('whodef').innerHTML=WHO.map(w=>`<option ${w===usual?'selected':''}>${w}</option>`).join('');
+  $('whos').innerHTML=WHO.map(w=>`<button data-w="${w}" aria-label="${esc(whoName(w))}: ${inr2(t[w])} paid. Show these receipts">${esc(whoName(w))}<b>${inr2(t[w])}</b></button>`).join('');
+  $('whodef').innerHTML=WHO.map(w=>`<option value="${w}" ${w===usual?'selected':''}>${esc(whoName(w))}</option>`).join('');
 }
 
 function render(){
+  showNames();
   SAL=salOf(curMonth());for(const el of document.querySelectorAll('.salv'))el.textContent=inr(SAL);salView();
   catCache.clear();useCash(allRows,r=>!r.hand&&r.d==='D'&&catOf(r)==='Cash withdrawal');buildMonthTotals();matchPayments();
   const mc=monthsCovered();
@@ -501,7 +505,7 @@ function render(){
   const fl=[...Object.entries(st.flowC).map(([c,v])=>['C',c,v]),...Object.entries(st.flowD).map(([c,v])=>['D',c,v])].sort((a,b)=>b[2]-a[2]);
   $('flowsum').innerHTML=`Total credits <b class="gain">${inr(st.cr)}</b> · total debits <b class="loss">${inr(st.db)}</b> <span class="mute s">(bank alerts and entries you added, before excluding transfers)</span>`;
   $('flow').innerHTML=hbars(fl.map(([d,c,v])=>({k:(d==='C'?'+ ':'− ')+c,v,c:d==='C'?'var(--good)':'var(--pink)',cls:EXCL.has(c)?'ex':'',tip:`${d==='C'?'Credit':'Debit'} · ${c}\n${inr(v)}${EXCL.has(c)?'\nLeft out of spend and income':''}`})),x=>inr(x.v));
-  $('rules').innerHTML=`<b>How "saved" is worked out</b><br>Income = ${inr(SAL)} salary a month + real credits (refunds, cashback, dividends${prefs.countReceived?', money from people':''}).${prefs.countReceived?'':' Money received from people is shown but not counted as income, since it is usually paying you back. Change that in More › Account.'} Spend = every card or account debit except card bill payments (the card spends are already counted), transfers between your own accounts, money you and your girlfriend settle, and investments. Faded rows are left out of both. Any actual salary credit is ignored so it isn't counted twice. Change a row's category below and the numbers update.`;
+  $('rules').innerHTML=`<b>How "saved" is worked out</b><br>Income = ${inr(SAL)} salary a month + real credits (refunds, cashback, dividends${prefs.countReceived?', money from people':''}).${prefs.countReceived?'':' Money received from people is shown but not counted as income, since it is usually paying you back. Change that in More › Account.'} Spend = every card or account debit except card bill payments (the card spends are already counted), transfers between your own accounts, money you two settle, and investments. Faded rows are left out of both. Any actual salary credit is ignored so it isn't counted twice. Change a row's category below and the numbers update.`;
 
   });
   guard('shared',sharedView);
@@ -597,9 +601,9 @@ function dayLabel(d){
 }
 const whoChip=(r,name)=>{
   const w=forOf(r);
-  return `<span class="cchip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${WHO.map(x=>`<option ${x===w?'selected':''}>${x}</option>`).join('')}</select></span>`};
+  return `<span class="cchip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${esc(whoName(w))}</span>${r.theirs?'':`<select data-k="who" aria-label="Who ${esc(name)} was for">${WHO.map(x=>`<option value="${x}" ${x===w?'selected':''}>${esc(whoName(x))}</option>`).join('')}</select>`}</span>`};
 let split=null; // the receipt being split: {id, a, mine, hers}, kept here so a background sync can't wipe it
-const splitBox=(who,v,a)=>`<label>${who==='mine'?'Mine':'Hers'} ₹<input type="number" data-part="${who}" min="0" max="${a}" step="0.01" inputmode="decimal" required value="${v}"></label>`;
+const splitBox=(who,v,a)=>`<label>${who==='mine'?'Mine':esc(her('Hers'))} ₹<input type="number" data-part="${who}" min="0" max="${a}" step="0.01" inputmode="decimal" required value="${v}"></label>`;
 const splitForm=s=>`<form class="split">${splitBox('mine',s.mine,s.a)}${splitBox('hers',s.hers,s.a)}<button class="p">Save</button><button type="button" data-nosplit>Cancel</button></form>`;
 function table(list,label){
   const v=filteredReceipts(list);
@@ -611,7 +615,7 @@ function table(list,label){
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
-    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${spending(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${spending(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span>${r.hand?`<button class="lnk" data-edit aria-label="Edit ${esc(name)}">Edit</button>`:''}</span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${sign(r)}${inr2(r.a)}</b>${r.full!=null?`<small class="mute">left of ${inr2(r.full)}</small>`:''}${spending(r)?`${forOf(r)==='Me'?'':`<small class="mute">yours ${inr2(mine(r))}</small>`}<button class="splitb" data-split aria-label="Split ${esc(name)}">Split</button>`:''}</div>${split?.id===r.id?splitForm(split):''}</div>`;
+    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${spending(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${spending(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span>${r.hand&&!r.theirs?`<button class="lnk" data-edit aria-label="Edit ${esc(name)}">Edit</button>`:''}</span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${sign(r)}${inr2(r.a)}</b>${sent.has(r.id)&&partner?`<small class="mute">sent to ${esc(partner.name)}</small>`:''}${r.full!=null?`<small class="mute">left of ${inr2(r.full)}</small>`:''}${spending(r)?`${forOf(r)==='Me'?'':`<small class="mute">yours ${inr2(mine(r))}</small>`}${r.theirs?'':`<button class="splitb" data-split aria-label="Split ${esc(name)}">Split</button>`}`:''}</div>${split?.id===r.id?splitForm(split):''}</div>`;
   }
   const filtered=v.length!==list.length, part=document.activeElement?.dataset?.part;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
@@ -667,9 +671,10 @@ $('rulelist').addEventListener('click',async e=>{const b=e.target.closest('butto
 $('bscope').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(b){bscope=b.dataset.s;render()}});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-reset]');if(!b||!sel)return;e.preventDefault();const o=bud.months[ymKey(sel)];if(o)delete o[b.dataset.reset];$('bsaved').textContent='Saving…';saveBudgets();render()});
 $('moreb').addEventListener('click',()=>{shown+=200;render()});
-async function saveMark(id,m){
+async function saveMark(id,m,shared){ // shared: this change says whose expense it is, so it goes to my partner too
+  if(shared&&partner&&catOf(allRows.find(r=>r.id===id))!=='Cash withdrawal')m.share=true; // cash is shared by adding what it bought
   marks[id]=m;render();
-  if(db){try{await db.doc('marks/'+id).set(m)}catch(err){status('Could not save that change: '+(err.code||err.message))}}
+  if(db){try{await db.doc('marks/'+id).set(m);if(await sendSplit(id))render()}catch(err){status('Could not save that change: '+(err.code||err.message))}}
 }
 $('tb').addEventListener('change',e=>{
   const el=e.target,id=el.closest('[data-id]')?.dataset.id;if(!id||!el.dataset.k)return;
@@ -677,7 +682,7 @@ $('tb').addEventListener('change',e=>{
   if(el.dataset.k==='filed')m.filed=el.checked;
   else if(el.dataset.k==='who'){m.who=el.value;delete m.mine}
   else m.cat=el.value;
-  saveMark(id,m);
+  saveMark(id,m,el.dataset.k==='who'||m.cat===SETTLE);
 });
 $('tb').addEventListener('click',e=>{
   if(e.target.closest('[data-nosplit]')){split=null;render();return}
@@ -693,7 +698,7 @@ $('tb').addEventListener('input',e=>{
   $('tb').querySelector(`[data-part=${o}]`).value=split[o];
 });
 $('tb').addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.dataset.part){split=null;render()}});
-$('tb').addEventListener('submit',e=>{e.preventDefault();const {id,a,mine:m}=split;split=null;saveMark(id,splitMark(marks[id],a,+m))});
+$('tb').addEventListener('submit',e=>{e.preventDefault();const {id,a,mine:m}=split;split=null;saveMark(id,splitMark(marks[id],a,+m),true)});
 {const T=$('tip');
 let tt=null;
 const showTip=e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t||!t.dataset.tip){T.hidden=true;return}
@@ -709,17 +714,19 @@ const today=()=>{const d=new Date();return `${ymOf(d.getFullYear(),d.getMonth()+
 const effectOf=r=>effect(r,marks[r.id],usualOf(r),catOf(r));
 // Entries typed in and Settle up rows always count. Bank expenses count from the date chosen, and cash withdrawn
 // isn't a shared expense until it is labelled.
-const inBalance=r=>catOf(r)===SETTLE||spending(r)&&(r.hand||!!prefs.oweSince&&r.date>=prefs.oweSince&&(catOf(r)!=='Cash withdrawal'||!!marks[r.id]?.who));
+// Once she has joined, only what one of us sent counts, so both phones show the same balance.
+const inBalance=r=>(catOf(r)===SETTLE||spending(r))&&(r.hand||!!marks[r.id]?.share||!partner&&(catOf(r)===SETTLE||!!prefs.oweSince&&r.date>=prefs.oweSince&&(catOf(r)!=='Cash withdrawal'||!!marks[r.id]?.who)));
 let owed=0;
 function sharedView(){
   const list=allRows.filter(inBalance).map(r=>({r,e:effectOf(r)})).filter(x=>x.e).sort((a,b)=>a.r.date<b.r.date?1:a.r.date>b.r.date?-1:b.r.ts-a.r.ts);
   owed=total(list.map(x=>x.e));
-  $('owed').textContent=owed>0?`She owes you ${inr2(owed)}`:owed<0?`You owe her ${inr2(-owed)}`:list.length?"You're settled up":'Nothing to settle yet';
+  $('owed').textContent=owed>0?`${her('She')} owes you ${inr2(owed)}`:owed<0?`You owe ${her()} ${inr2(-owed)}`:list.length?"You're settled up":'Nothing to settle yet';
   $('settle').hidden=!owed;
-  $('owestart').hidden=!!prefs.oweSince;$('owefrom').hidden=!prefs.oweSince;
+  $('owestart').hidden=!!partner||!!prefs.oweSince;$('owefrom').hidden=!!partner||!prefs.oweSince;
+  $('alone').hidden=!!partner;$('joined').hidden=!partner;$('invite').hidden=demo||!!partner||!canShare;$('linked').hidden=!partner;
   if(document.activeElement!==$('owesince')){$('owesince').max=today();$('owesince').value=prefs.oweSince||''}
   $('oweh').textContent=list.length>50?`Latest 50 of ${list.length}`:'';
-  $('owelist').innerHTML=list.slice(0,50).map(({r,e})=>`<div class="li" data-id="${esc(r.id)}"><div><b>${esc(nm(r.mer))}</b><span class="s mute">${esc(fmtD(r.date))} · ${catOf(r)===SETTLE?'Settle up':`${fromHer(r)?'she':'you'} paid ${inr2(r.a)}`}${r.hand?` · <button class="lnk" data-edit aria-label="Edit ${esc(nm(r.mer))}">Edit</button>`:''}</span></div><span class="n ${e>0?'gain':'loss'}">${e>0?'+':'−'}${inr2(Math.abs(e))}</span></div>`).join('')||'<p class="mute">Add an expense either of you paid for, and its split changes the balance.</p>';
+  $('owelist').innerHTML=list.slice(0,50).map(({r,e})=>`<div class="li" data-id="${esc(r.id)}"><div><b>${esc(nm(r.mer))}</b><span class="s mute">${esc(fmtD(r.date))} · ${catOf(r)===SETTLE?'Settle up':`${fromHer(r)?esc(her('she')):'you'} paid ${inr2(r.a)}`}${r.hand&&!r.theirs?` · <button class="lnk" data-edit aria-label="Edit ${esc(nm(r.mer))}">Edit</button>`:''}</span></div><span class="n ${e>0?'gain':'loss'}">${e>0?'+':'−'}${inr2(Math.abs(e))}</span></div>`).join('')||'<p class="mute">Add an expense either of you paid for, and its split changes the balance.</p>';
 }
 $('owestart').addEventListener('click',()=>{prefs.oweSince=today();render();savePrefs()});
 $('owesince').addEventListener('change',e=>{prefs.oweSince=e.target.value;render();savePrefs()});
@@ -734,10 +741,13 @@ function handForm(old,preset={}){
   for(const k in v)HF[k].value=v[k];
   HF.date.max=today();
   $('handh').textContent=old?'Edit':v.cat===SETTLE?'Settle up':'Add an expense';$('handdel').hidden=!old;$('handerr').textContent='';
+  if(!prefs.gmail&&!demo)HF.by.options[0].textContent='Me';
   handSettle();$('hand').showModal();
 }
 function handSettle(){
-  const s=HF.cat.value===SETTLE;
+  const s=HF.cat.value===SETTLE,o=HF.by.options[1];
+  o.hidden=o.disabled=!!partner&&!s&&hand.old?.by!=='Her'; // she adds what she paid from her own phone
+  if(o.disabled)HF.by.value='Me';
   $('handmer').hidden=$('handsplit').hidden=s;HF.mer.required=HF.mine.required=HF.hers.required=!s;$('handtip').hidden=!s;
 }
 $('handf').addEventListener('input',e=>{
@@ -764,18 +774,100 @@ async function handSave(work,done){ // the form stays open, with what was typed,
 }
 $('handf').addEventListener('submit',e=>{
   e.preventDefault();
-  const {id,old}=hand,a=less(HF.a.value,0),cat=HF.cat.value,by=HF.by.value,her=by==='Her',date=HF.date.value,s=cat===SETTLE;
-  const row={date,ts:Date.parse(date+'T12:00:00'),d:s&&her?'C':'D',a,mer:s?(her?'She paid you back':'You paid her back'):HF.mer.value.trim(),cat,by,via:her?'She paid':'Cash'};
+  const {id,old}=hand,a=less(HF.a.value,0),cat=HF.cat.value,by=HF.by.value,hers=by==='Her',date=HF.date.value,s=cat===SETTLE;
+  const row={date,ts:Date.parse(date+'T12:00:00'),d:s&&hers?'C':'D',a,mer:s?(hers?her('She')+' paid you back':`You paid ${her()} back`):HF.mer.value.trim(),cat,by,via:hers?her('She')+' paid':prefs.gmail||demo?'Cash':'Added by hand'};
   const {cat:_,...rest}=marks[id]??{},mark=s?rest:splitMark(rest,a,+HF.mine.value); // the category lives on the row
   handSave(async()=>{
     await db.doc('marks/'+id).set(mark); // first, so a failure here leaves no entry behind
     await db.doc('hand/'+id).set(row);
     marks[id]=mark;allRows=allRows.filter(r=>r.id!==id).concat({...row,id,hand:true});
+    await sendSplit(id);
   },old?'Saved':s?'Settled':'Expense added');
 });
 $('handdel').addEventListener('click',()=>{
   const {id}=hand;
-  handSave(async()=>{await db.doc('hand/'+id).delete();allRows=allRows.filter(r=>r.id!==id);await db.doc('marks/'+id).delete();delete marks[id]},'Deleted');
+  handSave(async()=>{await unsend(id);await db.doc('hand/'+id).delete();allRows=allRows.filter(r=>r.id!==id);await db.doc('marks/'+id).delete();delete marks[id]},'Deleted');
+});
+/* ---------- sharing splits with her account: only the `splits` table is ever visible to both ---------- */
+let canShare=false, received='[]', me=null;
+const check=({data,error})=>{if(error)throw error;return data};
+async function loadShared(){
+  if(demo)return false;
+  const {data:p,error}=await sb.from('partners').select('partner_id,name').maybeSingle();
+  if(error?.code==='PGRST205'||error?.code==='42P01')return false; // the database has no sharing tables yet
+  if(error)throw error;
+  const all=[];
+  for(let from=0;;from+=1000){const d=check(await sb.from('splits').select('*').order('from_user').order('id').range(from,from+999));all.push(...d);if(d.length<1000)break}
+  const mineIds=all.filter(s=>s.from_user===me).map(s=>s.id);
+  const list=all.filter(s=>s.from_user!==me&&(!p||s.from_user===p.partner_id));
+  const now=JSON.stringify([p,mineIds,list]);
+  if(canShare&&now===received)return false;
+  canShare=true;received=now;partner=p;sent=new Set(mineIds);
+  allRows=allRows.filter(r=>!r.theirs);
+  for(const s of list){const {row,mark}=fromSplit(s,her('She'),SPEND);allRows.push(row);marks[row.id]={...marks[row.id],who:undefined,mine:undefined,...mark}}
+  return true;
+}
+const splitOf=r=>toSplit(r,marks[r.id],usualOf(r),catOf(r),spending(r));
+const put=list=>sb.from('splits').upsert(list.map(x=>({...x,from_user:me,to_user:partner.partner_id})),{onConflict:'from_user,id'}).then(check);
+async function unsend(id){if(sent.has(id)){check(await sb.from('splits').delete().eq('from_user',me).eq('id',id));sent.delete(id)}}
+async function sendSplit(id){ // true if what is sent changed
+  const r=allRows.find(x=>x.id===id),x=r&&partner&&splitOf(r);
+  if(x){await put([x]);sent.add(id);return true}
+  if(!partner||!sent.has(id))return false;
+  await unsend(id);return true;
+}
+async function sendMissing(){ // entries from before she joined, and any that failed to send
+  if(!partner)return;
+  const list=allRows.filter(r=>!sent.has(r.id)).map(splitOf).filter(Boolean);
+  if(list.length){await put(list);for(const x of list)sent.add(x.id)}
+}
+async function refreshShared(){
+  if(!db||demo||document.hidden||$('hand').open)return;
+  try{const had=!!partner;if(await loadShared()){if(!had)await sendMissing();applyYear();render()}}catch(err){console.error(err)}
+}
+document.addEventListener('visibilitychange',refreshShared);
+setInterval(refreshShared,60000);
+function showNames(){for(const el of document.querySelectorAll('[data-her]')){el.dataset.alone??=el.textContent;el.textContent=partner?partner.name+el.dataset.her:el.dataset.alone}}
+
+$('mkinvite').addEventListener('click',async()=>{
+  $('mkinvite').disabled=true;$('inverr').textContent='';
+  try{
+    const code=check(await sb.rpc('new_invite',{p_name:$('invname').value}));
+    $('invlink').value=`${location.origin}${location.pathname}?invite=${code}`;$('invout').hidden=false;$('mkinvite').textContent='Make a new link';
+  }catch(err){$('inverr').textContent='Could not make the link: '+err.message}
+  finally{$('mkinvite').disabled=false}
+});
+$('invsend').addEventListener('click',async()=>{
+  const url=$('invlink').value;
+  try{if(navigator.share)await navigator.share({title:'Expense filer',text:'Join me to share expenses',url});else{await navigator.clipboard.writeText(url);toast('Link copied')}}
+  catch(err){if(err.name!=='AbortError')$('invlink').select()}
+});
+$('unlink').addEventListener('click',async()=>{
+  const b=$('unlink');
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to stop sharing';setTimeout(()=>{b.classList.remove('sure');b.textContent='Stop sharing'},3500);return}
+  try{check(await sb.rpc('unlink_partner'));await loadShared();applyYear();render();toast('Sharing stopped')}
+  catch(err){status('Could not stop sharing: '+err.message)}
+});
+// An invite link is remembered through sign in, which drops it from the address.
+let invite=null;
+{
+  const q=new URLSearchParams(location.search);
+  try{if(q.has('invite')){localStorage.setItem('ef-invite',q.get('invite'));history.replaceState(null,'',location.pathname)}invite=localStorage.getItem('ef-invite')}catch{invite=q.get('invite')}
+  if(invite)$('llead').textContent='You are invited to share expenses. Sign in to join. Only what you split together is shared.';
+}
+function endInvite(){invite=null;try{localStorage.removeItem('ef-invite')}catch{}$('join').close()}
+$('joinno').addEventListener('click',()=>{endInvite();if(!prefs.gmail&&!prefs.onbSkipped)openOnb()});
+$('join').addEventListener('cancel',e=>{e.preventDefault();$('joinno').click()});
+$('joinf').addEventListener('submit',async e=>{
+  e.preventDefault();$('joinerr').textContent='';
+  const btn=e.submitter;if(btn)btn.disabled=true;
+  try{
+    check(await sb.rpc('accept_invite',{p_code:invite,p_name:$('joinname').value}));
+    endInvite();
+    if(!prefs.gmail&&!prefs.onbSkipped){prefs.onbSkipped=true;savePrefs()} // Gmail is optional for her; More has it
+    await loadShared();await sendMissing();applyYear();render();location.hash='#shared';toast(`You now share splits with ${her()}`);
+  }catch(err){$('joinerr').textContent=err.message}
+  finally{if(btn)btn.disabled=false}
 });
 /* ---------- tabs ---------- */
 const VIEWS=['home','budget','spend','receipts','shared','more'];
@@ -840,6 +932,7 @@ async function loadDb(){
     // A failed read must stop the load: carrying on would save blank budgets or settings over the real ones.
     const b=await db.doc('budgets/default').get();if(b.exists){const x=b.data()||{};bud={cats:x.cats||{},months:x.months||{},roll:x.roll||null}}
     if(!bud.roll){const d=new Date(),p=new Date(d.getFullYear(),d.getMonth()-1,1);bud.roll={on:true,off:{},since:ymOf(p.getFullYear(),p.getMonth()+1)};saveBudgets()} // on by default, counting last month's leftovers
+    await loadShared();await sendMissing().catch(console.error); // unsent ones are tried again on the next load
     const meta=await db.doc('meta/sync').get();
     const m=meta.exists?meta.data():{};
     applyPrefs();applyYear();
@@ -1167,7 +1260,8 @@ let started=false, stopWatching;
 async function start(user){
   if(started)return;started=true;
   $('login').hidden=true;
-  showUser(user);
+  showUser(user);me=user.id;
+  $('invname').value=$('joinname').value=(user.user_metadata?.full_name||user.user_metadata?.name||user.user_metadata?.user_name||'').split(' ')[0].slice(0,30);
   db=makeDb(user.id);
   $('sync').disabled=true;
   const loaded=await loadDb();
@@ -1182,6 +1276,7 @@ async function start(user){
   });
   if(+prefs.salary>0===false&&allRows.length)status('Set your monthly salary in More › Account.');
   gmailState().catch(()=>{});
+  if(invite){$('join').showModal();if(!prefs.gmail)return}
   if(!prefs.gmail&&!prefs.onbSkipped){openOnb();return}
   if(!syncMeta.at||syncMeta.parser!==PARSER||Date.now()-syncMeta.at>15*60e3)await sync();
   else syncDues();
