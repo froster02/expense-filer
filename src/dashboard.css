@@ -26,7 +26,12 @@ header.bar h1{font-size:clamp(21px,3vw,28px);letter-spacing:-.035em}
 .whos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}
 .whos button{display:grid;gap:2px;text-align:left;padding:10px 12px;border-radius:12px;font-size:14px;font-weight:400;color:var(--mute)}
 .whos b{color:var(--ink);font-size:clamp(15px,1.8vw,21px);letter-spacing:-.025em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-#whohint{margin:12px 0 0}
+.whodef{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.whonote{margin:8px 0 0}
+.overview .paid{margin:4px 0 0;font-size:14px;color:#eff3ff}
+.ri .ra small{font-size:12px}
+.sharein{display:inline-flex;align-items:center;gap:4px;font-size:12px;flex:none}
+.sharein input{width:58px;min-height:32px;padding:0 6px;font-size:16px}
 .transaction{display:flex;align-items:center;gap:12px;padding:13px 0}
 .transaction+.transaction{border-top:1px solid var(--line)}
 .transaction>span{display:grid;place-items:center;width:40px;height:40px;flex:none;font-weight:bold;border-radius:14px;background:color-mix(in srgb,var(--accent) 16%,var(--card));color:color-mix(in srgb,var(--accent) 60%,var(--ink))}
@@ -55,3 +60,6 @@ header.bar h1{font-size:clamp(21px,3vw,28px);letter-spacing:-.035em}
   #sync:disabled svg{animation:spin 1s linear infinite}
   @keyframes spin{to{rotate:360deg}}
 }
+.rmeta:has(.sharein){flex-wrap:wrap}
+.sharein input{appearance:textfield;-moz-appearance:textfield;text-align:center}
+.sharein input::-webkit-inner-spin-button{appearance:none;margin:0}

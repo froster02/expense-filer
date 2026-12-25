@@ -2,7 +2,7 @@ import { watchAlerts } from './live.js';
 import { sampleDb } from './demo.js';
 import { demo, sb, SUPABASE_URL, SUPABASE_KEY } from './supabase.js';
 import { mergeMonth } from './imports.js';
-import { WHO, whoOf, whoTotals } from './who.js';
+import { HALF, WHO, myPart, shareOf, usualWho, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
 import * as gm from './gmail.js';
@@ -394,12 +394,14 @@ function renderDues(){
 function csvRows(){
   return filteredReceipts(rows.filter(r=>inMonth(r,sel))).sort((a,b)=>a.ts-b.ts);
 }
+const forOf=r=>whoOf(marks[r.id],usualWho(prefs));
+const mine=r=>myPart(r,marks[r.id],usualWho(prefs));
 function filteredReceipts(list){
   const q=$('q').value.trim().toLowerCase(),fc=$('fcat').value,fd=$('fdir').value,fw=$('fwho').value,u=$('unf').checked;
-  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(counted(r)&&whoOf(marks[r.id])===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
+  return list.filter(r=>(!q||(r.mer||'').toLowerCase().includes(q)||(r.via||'').toLowerCase().includes(q)||catOf(r).toLowerCase().includes(q)||String(r.a).includes(q.replace(/,/g,'')))&&(!fc||catOf(r)===fc)&&(!fd||r.d===fd)&&(!fw||(counted(r)&&forOf(r)===fw))&&(!u||(!isFiled(r)&&!EXCL.has(catOf(r)))));
 }
 function toCsv(list){const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
-  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed,For',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No',counted(r)?whoOf(marks[r.id]):''].map(q).join(','))].join('\n')}
+  return ['Date,Merchant,Category,Paid via,Type,Amount (INR),Counted as spend,Filed,For,My share (INR)',...list.map(r=>[r.date,r.mer,catOf(r),r.via,r.d==='D'?'Debit':'Credit',r.a.toFixed(2),counted(r)?'Yes':'No',isFiled(r)?'Yes':'No',...(counted(r)?[forOf(r),mine(r).toFixed(2)]:['',''])].map(q).join(','))].join('\n')}
 async function exportCsv(){
   const list=csvRows(),csv=toCsv(list),name=`expenses-${sel?ymKey(sel):YEAR}.csv`;
   saveFile(name,new Blob([csv],{type:'text/csv'}));$('expst').textContent=`${list.length} rows exported`;
@@ -435,11 +437,11 @@ function daysIn(){
   return isCurYr&&now.getMonth()+1===sel?now.getDate():n;
 }
 
-function overview(list,st,label){
+function overview(list,st,label,split){
   const bins=Array(sel?daysIn():monthsCovered()).fill(0);
   for(const row of list) if(counted(row)){
     const i=Number(sel?row.date.slice(8):row.date.slice(5,7))-1;
-    if(i>=0 && i<bins.length)bins[i]+=Math.round(row.a*100);
+    if(i>=0 && i<bins.length)bins[i]+=Math.round(mine(row)*100);
   }
   const max=Math.max(1,...bins);
   const bars=bins.map((v,i)=>{
@@ -449,9 +451,10 @@ function overview(list,st,label){
     return `<div data-tip="${esc(title)}"><i style="height:${v/max*100}%"></i><small>${tick?day:''}</small></div>`;
   }).join('');
   $('overview').innerHTML=`
-    <div class="ch"><h2>Total spending</h2><a href="#spend">Insights →</a></div>
-    <strong>${inr2(st.spent)}</strong>
-    <div class="hist" role="img" aria-label="${sel?'Daily':'Monthly'} spending for ${label}">${bars}</div>
+    <div class="ch"><h2>Your spending</h2><a href="#spend">Insights →</a></div>
+    <strong>${inr2(split.mine)}</strong>
+    ${split.hers?`<p class="paid">You paid ${inr2(split.paid)} in total. ${inr2(split.hers)} of it was her share.</p>`:''}
+    <div class="hist" role="img" aria-label="Your ${sel?'daily':'monthly'} spending for ${label}">${bars}</div>
     <div class="summary"><div>Income<b>${inr2(st.income)}</b></div><div>Invested<b>${inr2(st.inv)}</b></div><div>Available<b>${inr2(st.left)}</b></div></div>
     ${!st.sal?'<a href="#more">Add salary to income →</a>':''}`;
   $('recent').innerHTML=[...list].sort((a,b)=>b.ts-a.ts).slice(0,5).map(r=>{
@@ -462,10 +465,10 @@ function overview(list,st,label){
   }).join('')||`<p class="mute">No transactions in ${label}.</p>${!demo&&!prefs.gmail?'<a href="#more">Set up Gmail in More →</a>':''}`;
 }
 
-function whoCard(list){
-  const t=whoTotals(list.filter(counted),marks);
-  $('whos').innerHTML=WHO.map(w=>`<button data-w="${w}" aria-label="${w}: ${inr2(t[w])}. Show these receipts">${w}<b>${inr2(t[w])}</b></button>`).join('');
-  $('whohint').hidden=!!(t.Her||t.Both);
+function whoCard(t){
+  const usual=usualWho(prefs);
+  $('whos').innerHTML=WHO.map(w=>`<button data-w="${w}" aria-label="${w}: ${inr2(t[w])} paid. Show these receipts">${w}<b>${inr2(t[w])}</b></button>`).join('');
+  $('whodef').innerHTML=WHO.map(w=>`<option ${w===usual?'selected':''}>${w}</option>`).join('');
 }
 
 function render(){
@@ -482,7 +485,8 @@ function render(){
   const pm=sel>1?MN[sel-2]:'';
   const label=sel===0?`Jan to ${MN[mc-1]} ${YEAR}`:`${MN[sel-1]} ${YEAR}`;
   const pl=st.net>=0;
-  overview(list,st,label);whoCard(list);
+  const split=whoTotals(list.filter(counted),marks,usualWho(prefs));
+  overview(list,st,label,split);whoCard(split);
   /* KPIs */
   const dl=(cur,old,lowerIsGood)=>{if(!prev||!old)return '';const p=(cur-old)/old*100,up=p>=0,good=lowerIsGood?!up:up;return `<span class="delta ${good?'gain':'loss'}">${up?'▲':'▼'} ${Math.abs(Math.round(p))}% vs ${pm}</span>`};
   const m=s=>`<span class="delta mute">${esc(s)}</span>`;
@@ -633,18 +637,29 @@ function dayLabel(d){
   const n=new Date(),t=`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`,y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1),ys=`${y.getFullYear()}-${pad(y.getMonth()+1)}-${pad(y.getDate())}`;
   return d===t?'Today':d===ys?'Yesterday':new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 }
-const whoChip=(r,name)=>{const w=whoOf(marks[r.id]);return `<span class="cchip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${WHO.map(x=>`<option ${x===w?'selected':''}>${x}</option>`).join('')}</select></span>`};
+const whoChip=(r,name)=>{
+  const w=forOf(r),share=shareOf(marks[r.id],usualWho(prefs)),own=w==='Both'&&share!==HALF;
+  const opts=[['Me','Me'],['Both','Both, half each'],...(own?[['own',`Both, my share ${share}%`]]:[]),['ask','Both, set my share…'],['Her','Her']];
+  return `<span class="cchip whochip" style="--cc:${w==='Me'?'var(--line)':'var(--pink)'}"><span>${w}${own?` ${share}%`:''}</span><select data-k="who" aria-label="Who ${esc(name)} was for">${opts.map(([v,t])=>`<option value="${v}" ${v===(own?'own':w)?'selected':''}>${t}</option>`).join('')}</select></span>`};
+// Swap the label for a small box to type my percentage of this one expense.
+function askShare(chip,id){
+  chip.outerHTML=`<label class="sharein">My share <input type="number" data-k="share" min="1" max="99" inputmode="numeric" value="${shareOf({...marks[id],who:'Both'})}">%</label>`;
+  const i=$('tb').querySelector('input[data-k=share]');
+  i.addEventListener('keydown',e=>{if(e.key==='Enter')i.blur();else if(e.key==='Escape')render()});
+  i.addEventListener('blur',()=>{if(i.isConnected)setTimeout(render)});
+  i.focus();i.select();
+}
 function table(list,label){
   const v=filteredReceipts(list);
   v.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.ts||0)-(a.ts||0));
-  const spent=v.reduce((a,r)=>a+(counted(r)?r.a:0),0);
+  const {paid:spent,mine:yours}=whoTotals(v.filter(counted),marks,usualWho(prefs));
   $('lh').textContent=`Receipts, ${label}`;
-  $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} spent`:'';
+  $('lsum').textContent=v.length?`${v.length} item${v.length>1?'s':''} · ${inr2(spent)} paid${yours!==spent?` · ${inr2(yours)} yours`:''}`:'';
   let last='',h='';
   for(const r of v.slice(0,shown)){
     if(r.date!==last){last=r.date;h+=`<h3 class="rday">${esc(dayLabel(r.date))}</h3>`}
     const c=catOf(r),name=nm(r.mer);
-    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b></div></div>`;
+    h+=`<div class="ri ${isFiled(r)?'filed':''} ${EXCL.has(c)?'ex':''}" data-id="${esc(r.id)}"><label class="fchk"><input type="checkbox" data-k="filed" ${isFiled(r)?'checked':''} aria-label="Filed: ${esc(name)}"><span></span></label><div class="rm"><b>${esc(name)}</b><span class="rmeta"><span class="cchip" style="--cc:${counted(r)?col(c):'var(--line)'}"><span>${esc(c)}</span><select data-k="cat" aria-label="Category for ${esc(name)}">${CATS.map(x=>`<option ${x===c?'selected':''}>${esc(x)}</option>`).join('')}</select></span>${counted(r)?whoChip(r,name):''}<span class="s mute">${esc(r.via)}</span></span></div><div class="ra"><b class="${r.d==='C'?'cr':''}">${r.d==='C'?'+':'−'}${inr2(r.a)}</b>${counted(r)&&forOf(r)!=='Me'?`<small class="mute">yours ${inr2(mine(r))}</small>`:''}</div></div>`;
   }
   const filtered=v.length!==list.length;
   $('tb').innerHTML=h||`<div class="empty"><p class="mute">${list.length?'Nothing matches.':`No transactions in ${esc(label)}.`}</p>${filtered&&list.length?`<button id="clearf">Clear filters to see all ${list.length}</button>`:''}</div>`;
@@ -668,6 +683,7 @@ let filterFrame;
   filterFrame=requestAnimationFrame(()=>table(rows.filter(r=>inMonth(r,sel)),sel?MN[sel-1]+' '+YEAR:'Jan to '+MN[monthsCovered()-1]+' '+YEAR));
 }));
 $('tb').addEventListener('click',e=>{if(e.target.id!=='clearf')return;$('q').value='';$('fcat').value='';$('fdir').value='';$('fwho').value='';$('unf').checked=false;shown=200;render()});
+$('whodef').addEventListener('change',e=>{prefs.whoDefault=e.target.value;render();if(db)db.doc('settings/prefs').set(prefs).catch(err=>status('Could not save that change: '+(err.code||err.message)))});
 $('whos').addEventListener('click',e=>{const b=e.target.closest('button[data-w]');if(!b)return;$('q').value='';$('fcat').value='';$('fdir').value='';$('fwho').value=b.dataset.w;$('unf').checked=false;shown=200;render();location.hash='#receipts'});
 $('topseg').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;for(const x of $('topseg').children)x.setAttribute('aria-pressed',String(x===b));$('big').hidden=b.dataset.v!=='pay';$('merch').hidden=b.dataset.v!=='mer'});
 $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-step]');if(!b)return;const c=b.dataset.c,i=$('brows').querySelector(`input[data-c="${CSS.escape(c)}"]`);const v=Math.max(0,(Math.round(+i.value||0))+(+b.dataset.step));setBudget(c,v);$('bsaved').textContent='Saving…';saveBudgets();render()});
@@ -700,7 +716,12 @@ $('brows').addEventListener('click',e=>{const b=e.target.closest('button[data-re
 $('moreb').addEventListener('click',()=>{shown+=200;render()});
 $('tb').addEventListener('change',async e=>{
   const el=e.target,tr=el.closest('[data-id]');if(!tr)return;const id=tr.dataset.id;
-  const m={...(marks[id]||{})};if(el.dataset.k==='filed')m.filed=el.checked;else if(el.dataset.k==='who')m.who=el.value;else m.cat=el.value;
+  if(el.value==='ask'&&el.dataset.k==='who'){askShare(el.closest('.whochip'),id);return}
+  const m={...(marks[id]||{})};
+  if(el.dataset.k==='filed')m.filed=el.checked;
+  else if(el.dataset.k==='who'){m.who=el.value;delete m.share}
+  else if(el.dataset.k==='share'){m.who='Both';delete m.share;const v=Math.max(1,Math.min(99,Math.round(+el.value)||HALF));if(v!==HALF)m.share=v}
+  else m.cat=el.value;
   marks[id]=m;render();
   if(db){try{await db.doc('marks/'+id).set(m)}catch(err){status('Could not save that change: '+(err.code||err.message))}}
 });

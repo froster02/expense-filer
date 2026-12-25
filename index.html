@@ -579,7 +579,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
     <div class="rollnote" id="rollnote" role="status" hidden></div>
     <section class="card overview" id="overview"></section>
     <section class="card bw" id="bhome"></section>
-    <section class="card whocard"><h2>Who it was for</h2><div class="whos" id="whos"></div><p class="s mute" id="whohint">Everything counts as Me until you change the label on an expense in <a href="#receipts">Receipts</a>.</p></section>
+    <section class="card whocard"><h2>Who it was for</h2><div class="whos" id="whos"></div><label class="s mute whodef">Unlabelled expenses count as <select id="whodef"></select></label><p class="s mute whonote">Amounts here are what you paid. Both is split half each unless you change an expense in <a href="#receipts">Receipts</a>. Budgets, Spend and Available use the full amount you paid.</p></section>
     <section class="card activity"><div class="ch"><h2>Recent transactions</h2><a href="#receipts">View all →</a></div><div id="recent"></div></section>
     <section class="card"><h2>Card dues</h2><p id="dueh" style="margin:0 0 6px"></p><div id="dues"></div></section>
   </div>
@@ -632,7 +632,7 @@ button.info{width:36px;padding:0;font-family:Georgia,serif;font-style:italic;fon
       <div class="chips">
         <label class="tog"><input type="checkbox" id="unf"><span>Not filed</span></label>
         <select id="fdir" aria-label="Type"><option value="">All types</option><option value="D">Debits</option><option value="C">Credits</option></select>
-        <select id="fwho" aria-label="Who it was for"><option value="">For anyone</option><option>Me</option><option>Her</option><option>Both</option></select>
+        <select id="fwho" aria-label="Who it was for"><option value="">For anyone</option><option>Me</option><option>Both</option><option>Her</option></select>
         <select id="fcat" aria-label="Category"></select>
         <button id="exp">Export CSV</button>
       </div>
