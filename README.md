@@ -42,7 +42,7 @@ npm install
 npm run dev
 ```
 
-Supported alert formats: HDFC, Axis, ICICI, HSBC and Pluxee. Other banks need new patterns in `parse()` in `src/app.js`.
+Supported alert formats: HDFC, Axis, ICICI, HSBC and Pluxee. Other banks need new patterns in `src/parse.js`. Raise `PARSER` there when you add one, so saved emails are read again.
 
 ## Gmail via Google sign-in (optional, simpler for users)
 

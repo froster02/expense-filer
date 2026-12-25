@@ -5,6 +5,7 @@ import { mergeMonth } from './imports.js';
 import { WHO, myPart, splitMark, usualFor, usualWho, whoOf, whoTotals } from './who.js';
 import { makeDb } from './db.js';
 import { appsScript } from './script.js';
+import { PARSER, clean, num, parse } from './parse.js';
 import * as gm from './gmail.js';
 import { initTheme } from './theme.js';
 
@@ -24,35 +25,7 @@ const paise=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const inr2=n=>(Math.round(n*100)%100?paise:rupees).format(n);
 const status=t=>$('status').textContent=t;
 
-/* ---------- parsing ---------- */
-const num=s=>parseFloat(String(s).replace(/,/g,''));
-const clean=t=>String(t||'').replace(/\[image:[^\]]*\]/g,' ').replace(/<https?:[^>]*>/g,' ').replace(/\*+([^*\n]{1,60}?)\*+/g,'$1').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/&nbsp;/g,' ').replace(/&quot;/g,'"').replace(/\|/g,' ').replace(/\s+/g,' ');
-const tidy=s=>String(s||'').replace(/\s+/g,' ').replace(/[.,]+$/,'').trim();
-const A='([\\d,]+(?:\\.\\d+)?)';
-const R=[
- [new RegExp('Credit Card xx(\\d{4}) was used for a transaction of INR '+A+' at (.+?) on \\d','i'),m=>({d:'D',a:m[2],mer:m[3],via:'HSBC card '+m[1]})],
- [new RegExp('Credit card no ending with (\\d{4}),?\\s*has been used for INR '+A+' for payment to (.+?) on \\d','i'),m=>({d:'D',a:m[2],mer:m[3],via:'HSBC card '+m[1]})],
- [new RegExp('received credits of ₹ ?'+A+' on your HSBC credit card ending with (\\d{4})','i'),m=>({d:'C',a:m[1],mer:'HSBC card credit',via:'HSBC card '+m[2],cat:'Card credit'})],
- [new RegExp('ICICI Bank Credit Card (XX\\d{4}) has been used for a transaction of INR '+A+' on .*?Info: (.+?)\\. The Available','i'),m=>({d:'D',a:m[2],mer:m[3],via:'ICICI card '+m[1]})],
- [new RegExp('Transaction Amount: INR '+A+' Merchant Name: (.+?) Axis Bank Credit Card No\\.? ?(XX\\d{4})','i'),m=>({d:'D',a:m[1],mer:m[2],via:'Axis card '+m[3]})],
- [new RegExp('Amount Debited: INR '+A+' Account Number: (XX\\d+).*?Transaction Info: (.+?)(?: If this| Always|$)','i'),m=>({d:'D',a:m[1],mer:upi(m[3]),via:'Axis a/c '+m[2],weak:upi(m[3]).length<3})],
- [new RegExp('Amount Credited: INR '+A+' Account Number: (XX\\d+).*?Transaction Info: (.+?)(?: If this| Always|$)','i'),m=>({d:'C',a:m[1],mer:upi(m[3]),via:'Axis a/c '+m[2],weak:upi(m[3]).length<3})],
- [new RegExp('INR '+A+' has been debited from your A/c no\\. (XX\\d+) on [\\d-]+ [\\d:]+ at (.+?)(?:\\. |$)','i'),m=>({d:'D',a:m[1],mer:m[3],via:'Axis a/c '+m[2]})],
- [new RegExp('INR '+A+' has been credited to your A/c no\\. (XX\\d+) on [\\d-]+ [\\d:]+ (?:by|at|towards)? ?(.+?)(?:\\. |$)','i'),m=>({d:'C',a:m[1],mer:m[3],via:'Axis a/c '+m[2]})],
- [new RegExp('Rs\\.? ?'+A+' (?:is|has been) debited from (?:your )?account (?:ending )?\\**(\\d{4}) (?:towards|to) VPA (\\S+) \\(?(.+?)\\)? on \\d','i'),m=>({d:'D',a:m[1],mer:m[4],vpa:m[3],via:'HDFC a/c '+m[2]})],
- [new RegExp('Rs\\.? ?'+A+' is successfully credited to your account \\**(\\d{4}) by VPA (\\S+) (.+?) on \\d','i'),m=>({d:'C',a:m[1],mer:m[4],vpa:m[3],via:'HDFC a/c '+m[2]})],
- [new RegExp('Rs\\.? ?'+A+' has been successfully credited to your HDFC Bank account ending in (\\d{4})\\.(?:.*?Sender: (.+?) \\(VPA: ?(\\S+?)\\))?','i'),m=>({d:'C',a:m[1],mer:m[3]||'',vpa:m[4]||'',via:'HDFC a/c '+m[2],weak:!m[3]})],
- [new RegExp('Rs\\.? ?'+A+' is debited from your HDFC Bank Debit Card ending (\\d{4}) at (.+?) on \\d','i'),m=>({d:'D',a:m[1],mer:m[3],via:'HDFC debit card '+m[2]})],
- [new RegExp('Rs\\.? ?'+A+' has been debited from HDFC Bank Account Number \\S*?(\\d{4}) towards (.+?) with UMRN','i'),m=>({d:'D',a:m[1],mer:m[3],via:'HDFC a/c '+m[2],cat:INV})],
- [new RegExp('Rs\\.? ?'+A+' (?:has been|is) credited to (?:your )?(?:HDFC Bank )?(?:a/c|account) (?:ending |no\\.? )?\\**X*(\\d{4}).*?(?:by|from|towards) (.+?)(?: on \\d|\\. |$)','i'),m=>({d:'C',a:m[1],mer:m[3],via:'HDFC a/c '+m[2]})],
- [new RegExp('payment of ₹ ?'+A+' at (.+?) \\.','i'),m=>({d:'D',a:m[1],mer:m[2],via:'Pluxee meal card'})],
-];
-function upi(s){s=tidy(s);const p=s.split('/');return tidy(p.length>1?p[p.length-1]:s)}
-function parse(text){
-  const t=clean(text);
-  for(const [re,f] of R){const m=t.match(re);if(m){const o=f(m);o.a=num(o.a);o.mer=tidy(o.mer);if(!Number.isFinite(o.a)||!(o.a>0))return null;return o}}
-  return null;
-}
+/* ---------- categories ---------- */
 const K=[
  ['Self transfer',selfT],
  ['Card bill payment',/cred\.?club|cred club|credit card (bill|payment)|cc payment|billdesk.*card|autopay.*card/],
@@ -833,7 +806,8 @@ async function sync(background=false){
   busy=true;$('sync').disabled=true;
   try{
     const known=new Set(allRows.map(r=>r.id));
-    let since=syncMeta.inbox||'1970-01-01T00:00:00Z',newest=since;const found=[];let seen=0;
+    const reread=syncMeta.parser!==PARSER; // new patterns: read every saved email again
+    let since=!reread&&syncMeta.inbox||'1970-01-01T00:00:00Z',newest=since;const found=[];let seen=0;
     if (!background) {status('Reading new alerts…');prog(.1)}
     for(let from=0;;from+=1000){
       const {data,error}=await sb.from('inbox').select('id,thread_id,sent_at,subject,body,received_at').gt('received_at',since).order('received_at').order('id').range(from,from+999);
@@ -851,7 +825,7 @@ async function sync(background=false){
       status(useGoogle()?'Tap Sync to reconnect Gmail':syncedTxt(syncMeta.at));
       return;
     }
-    let gAt=syncMeta.gmailAt||null;
+    let gAt=!reread&&syncMeta.gmailAt||null;
     if(useGoogle()&&gm.hasToken()){
       const since=gAt?new Date(gAt-3*864e5):new Date(new Date().getFullYear(),0,1);
       const started=Date.now();let total=0;
@@ -862,7 +836,7 @@ async function sync(background=false){
     }
     if(found.length){status('Saving…');prog(.8);await saveRows(found)}
     if(found.length){applyYear();render()}
-    const now=Date.now(), next={at:now,by:'page',inbox:newest,gmailAt:gAt};
+    const now=Date.now(), next={at:now,by:'page',inbox:newest,gmailAt:gAt,parser:PARSER};
     await db.doc('meta/sync').set(next);
     syncMeta=next;
     status(`${found.length?`${found.length} new · `:''}${syncedTxt(now)}`);
@@ -1150,7 +1124,7 @@ async function start(user){
   if(+prefs.salary>0===false&&allRows.length)status('Set your monthly salary in More › Account.');
   gmailState().catch(()=>{});
   if(!prefs.gmail&&!prefs.onbSkipped){openOnb();return}
-  if(!syncMeta.at||Date.now()-syncMeta.at>15*60e3)await sync();
+  if(!syncMeta.at||syncMeta.parser!==PARSER||Date.now()-syncMeta.at>15*60e3)await sync();
   else syncDues();
 }
 if(demo){
